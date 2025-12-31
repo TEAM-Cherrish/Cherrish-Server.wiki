@@ -1,4 +1,4 @@
-# Ground Rules
+# Ground Rule
 
 > Cherrish 팀의 협업을 위한 기본 규칙입니다. 모든 팀원이 지켜주세요!
 

@@ -1,3 +1,6 @@
+# ERD
+
+```
 // 1. 사용자 관리
 Table users {
   id bigint [pk, increment]
@@ -107,3 +110,4 @@ Table challenge_routines {
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
   updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 }
+```
