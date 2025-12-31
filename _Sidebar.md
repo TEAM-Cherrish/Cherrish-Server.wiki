@@ -2,23 +2,28 @@
 
 ### 🏠 개요
 - [홈](Home)
-- [Ground Rule](Ground-Rule)
-
-### 🏗️ 아키텍처
-- [아키텍처 가이드](Architecture)
-- [인프라 아키텍처](Infra-Architecture)
-
-### 🛠️ 기술 스택
-- [Cherrish 기술 스택](Cherrish-기술-스택)
-
-### 📋 컨벤션
-- [코드 스타일](CODE-STYLE)
-- [코딩 가이드](Coding-Guide)
-- [API 설계](API-Convention)
-- [Git 워크플로우](Git-Workflow)
 
 ### 🔄 프로세스
-- [작업 흐름](작업-흐름)
+- [Ground Rule](process/Ground-Rule)
+- [작업 흐름](process/Work-Flow)
+
+### 🏗️ 아키텍처
+- [아키텍처 가이드](architecture/Architecture)
+- [인프라 아키텍처](architecture/Infra-Architecture)
+
+### 🎨 설계 문서
+- [ERD](design/ERD)
+- [시퀀스 다이어그램](design/Sequence-Diagrams)
+- [요구사항 명세서](design/Requirements)
+
+### 🛠️ 기술 스택
+- [Cherrish 기술 스택](tech-stack/Tech-Stack)
+
+### 📋 컨벤션
+- [코드 스타일](conventions/CODE-STYLE)
+- [코딩 가이드](conventions/Coding-Guide)
+- [API 설계](conventions/API-Convention)
+- [Git 워크플로우](conventions/Git-Workflow)
 
 ---
 
