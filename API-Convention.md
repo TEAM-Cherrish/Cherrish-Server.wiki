@@ -33,7 +33,10 @@ public enum SuccessCode implements SuccessType {
     SUCCESS("S200", "성공"),
 
 	// 리뷰 응답 코드
-    REVIEW_CREATED("R201", "리뷰 작성 성공");
+    REVIEW_CREATED("R201", "리뷰 작성 성공"),
+
+	// 사용자 응답 코드
+    USER_RETRIEVED("U200", "사용자 조회 성공");
 
     private final String code;
     private final String message;
@@ -51,13 +54,14 @@ public enum SuccessCode implements SuccessType {
 @GetMapping("/{id}")
 public CommonApiResponse<UserResponseDto> getUser(@PathVariable Long id) {
     UserResponseDto user = userService.getUser(id);
-    return CommonApiResponse.success(SuccessCode.MEMBER_RETRIEVED, user);
+    return CommonApiResponse.success(SuccessCode.USER_RETRIEVED, user);
 }
 ```
 
 **코드 네이밍 규칙**
 
 - `S###`: 공통 성공 코드
+- `U###`: User 관련
 - `R###`: 리뷰 관련
 - `C###`: 카테고리 관련
 - `B###`: Book 관련
@@ -89,6 +93,9 @@ public enum ErrorCode implements ErrorType {
     INVALID_INPUT("E001", "입력값이 올바르지 않습니다", 400),
     INVALID_FORMAT("E002", "데이터 형식이 올바르지 않습니다", 400),
     INTERNAL_SERVER_ERROR("E999", "서버 내부 오류가 발생했습니다", 500),
+
+	// 사용자 에러
+    USER_NOT_FOUND("U001", "사용자를 찾을 수 없습니다", 404),
 
 	// 리뷰 에러
     REVIEW_NOT_FOUND("R001", "리뷰를 찾을 수 없습니다", 404);
@@ -135,6 +142,7 @@ public class UserService {
 **코드 네이밍 규칙**
 
 - `E###`: 공통 에러 코드
+- `U###`: User 관련
 - `R###`: 리뷰 관련
 - `C###`: 카테고리 관련
 - `B###`: Book 관련
@@ -144,7 +152,7 @@ public class UserService {
 
 ```json
 {
-  "code": "M001",
+  "code": "U001",
   "message": "사용자를 찾을 수 없습니다",
   "data": null
 }
