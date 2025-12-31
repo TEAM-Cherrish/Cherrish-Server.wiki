@@ -1,5 +1,10 @@
 # ERD
 
+https://dbdiagram.io/d/6954e82d39fa3db27bdeb888
+
+<img width="2498" height="1156" alt="image" src="https://github.com/user-attachments/assets/8be18cc4-1616-4c12-8b53-4599b61def21" />
+
+
 ```
 // 1. 사용자 관리
 Table users {
