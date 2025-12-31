@@ -102,6 +102,7 @@ Table challenge_routines {
   id bigint [pk, increment]
   challenge_id bigint [not null, ref: > challenges.id]
   name varchar(100) [not null, note: '루틴명']
+  scheduled_date date [not null, note: '루틴 예정일']
   is_complete boolean [not null, default: false, note: '완료 여부']
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
   updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
