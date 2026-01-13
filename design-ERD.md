@@ -2,6 +2,8 @@
 
 https://dbdiagram.io/d/6954e82d39fa3db27bdeb888
 
+
+# v1
 <img width="2498" height="1156" alt="image" src="https://github.com/user-attachments/assets/8be18cc4-1616-4c12-8b53-4599b61def21" />
 
 
@@ -115,4 +117,213 @@ Table challenge_routines {
   created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
   updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
 }
+```
+
+# v2
+<img width="1337" height="654" alt="image" src="https://github.com/user-attachments/assets/f13467b1-9013-48e6-8dc6-702f28bdc0f0" />
+```
+  // Cherrish Project ERD
+  // Visit: https://dbdiagram.io
+
+  Project Cherrish {
+    database_type: 'MySQL'
+    Note: 'Cherrish 서버 데이터베이스 스키마'
+  }
+
+  // ===== Core Entities =====
+
+  Table users {
+    id bigint [pk, increment]
+    name varchar(50) [not null]
+    age int [not null]
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '사용자 정보'
+  }
+
+  Table procedures {
+    id bigint [pk, increment]
+    name varchar(100) [not null]
+    category varchar(50) [not null]
+    min_downtime_days int [not null]
+    max_downtime_days int [not null]
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '시술 정보 (마스터 데이터)'
+  }
+
+  Table worries {
+    id bigint [pk, increment]
+    content varchar(100) [not null]
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '걱정거리 (마스터 데이터)'
+  }
+
+  // ===== Relationship Tables =====
+
+  Table user_procedures {
+    id bigint [pk, increment]
+    user_id bigint [not null, ref: > users.id]
+    procedure_id bigint [not null, ref: > procedures.id]
+    scheduled_at datetime [not null]
+    downtime_days int [not null]
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '사용자가 예약한 시술'
+
+    indexes {
+      (user_id, scheduled_at)
+      procedure_id
+    }
+  }
+
+  Table procedure_worries {
+    id bigint [pk, increment]
+    procedure_id bigint [not null, ref: > procedures.id]
+    worry_id bigint [not null, ref: > worries.id]
+    created_at datetime [not null]
+
+    Note: '시술별 관련 걱정거리 매핑 (M:N)'
+
+    indexes {
+      (procedure_id, worry_id) [unique]
+    }
+  }
+
+  // ===== Challenge Domain =====
+
+  Table challenges {
+    id bigint [pk, increment]
+    user_id bigint [not null, note: 'FK not mapped in JPA']
+    homecare_routine varchar(50) [not null, note: 'ENUM: HomecareRoutine']
+    title varchar(100) [not null]
+    is_active boolean [not null, default: true]
+    total_days int [not null, default: 7]
+    start_date date [not null]
+    end_date date [not null]
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '7일 챌린지'
+
+    indexes {
+      user_id
+      (user_id, is_active)
+      start_date
+    }
+  }
+
+  Table challenge_routines {
+    id bigint [pk, increment]
+    challenge_id bigint [not null, ref: > challenges.id]
+    name varchar(100) [not null]
+    scheduled_date date [not null]
+    is_complete boolean [not null, default: false]
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '챌린지 루틴 (일별 실천 항목)'
+
+    indexes {
+      (challenge_id, scheduled_date) [name: 'idx_challenge_scheduled']
+      (challenge_id, is_complete) [name: 'idx_challenge_complete']
+    }
+  }
+
+  Table challenge_statistics {
+    id bigint [pk, increment]
+    challenge_id bigint [not null, unique, ref: - challenges.id]
+    completed_count int [not null, default: 0]
+    total_routine_count int [not null]
+    cherry_level int [not null, default: 1]
+    version bigint [not null, default: 0, note: 'Optimistic Lock']
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '챌린지 통계 및 진행률 (1:1)'
+  }
+
+  // ===== Demo Challenge Domain =====
+
+  Table demo_challenges {
+    id bigint [pk, increment]
+    user_id bigint [not null, note: 'FK not mapped in JPA']
+    homecare_routine varchar(50) [not null, note: 'ENUM: HomecareRoutine']
+    title varchar(100) [not null]
+    is_active boolean [not null, default: true]
+    total_days int [not null, default: 7]
+    start_date date [not null]
+    end_date date [not null]
+    current_virtual_date date [not null, note: '데모용 가상 날짜']
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '데모 챌린지 (가상 날짜 진행 가능)'
+
+    indexes {
+      user_id
+      (user_id, is_active)
+    }
+  }
+
+  Table demo_challenge_routines {
+    id bigint [pk, increment]
+    demo_challenge_id bigint [not null, ref: > demo_challenges.id]
+    name varchar(100) [not null]
+    scheduled_date date [not null]
+    is_complete boolean [not null, default: false]
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '데모 챌린지 루틴'
+
+    indexes {
+      (demo_challenge_id, scheduled_date) [name: 'idx_demo_challenge_scheduled']
+      (demo_challenge_id, is_complete) [name: 'idx_demo_challenge_complete']
+    }
+  }
+
+  Table demo_challenge_statistics {
+    id bigint [pk, increment]
+    demo_challenge_id bigint [not null, unique, ref: - demo_challenges.id]
+    completed_count int [not null, default: 0]
+    total_routine_count int [not null]
+    cherry_level int [not null, default: 1]
+    version bigint [not null, default: 0, note: 'Optimistic Lock']
+    created_at datetime [not null]
+    updated_at datetime
+
+    Note: '데모 챌린지 통계 (1:1)'
+  }
+
+  // ===== Table Groups =====
+
+  TableGroup core_domain {
+    users
+    procedures
+    worries
+    user_procedures
+    procedure_worries
+  }
+
+  TableGroup challenge_domain {
+    challenges
+    challenge_routines
+    challenge_statistics
+  }
+
+  TableGroup demo_domain {
+    demo_challenges
+    demo_challenge_routines
+    demo_challenge_statistics
+  }
+
+Ref: "users"."id" < "challenges"."user_id"
+
+Ref: "users"."id" < "demo_challenges"."user_id"
 ```
