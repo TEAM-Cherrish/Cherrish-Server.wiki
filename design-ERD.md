@@ -1,7 +1,7 @@
 # Cherrish ERD
 
 > **Current Version:** v2
-> **Database Type:** MySQL
+> **Database Type:** PostgreSQL
 > **DBDiagram Link:** https://dbdiagram.io/d/6954e82d39fa3db27bdeb888
 
 ---
