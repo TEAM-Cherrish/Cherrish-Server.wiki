@@ -7,8 +7,9 @@
 ---
 
 ## ERD Diagram
+<img width="642" height="599" alt="스크린샷 2026-01-15 오후 4 46 39" src="https://github.com/user-attachments/assets/9aef0ef9-05d2-4964-9cb2-be1dfaf19a54" />
 
-<img width="1337" height="654" alt="image" src="https://github.com/user-attachments/assets/f13467b1-9013-48e6-8dc6-702f28bdc0f0" />
+
 
 ---
 
