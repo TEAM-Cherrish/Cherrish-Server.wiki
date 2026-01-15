@@ -1,695 +1,777 @@
 # 시퀀스 다이어그램
 
-## 1. 대시보드
+# 1. 온보딩 프로필 생성
 
-### 기능 설명
-사용자의 현재 상태를 한눈에 볼 수 있는 대시보드 화면입니다.
+## API 정보
 
-### 주요 기능
-- **챌린지 현황**: 현재 진행 중인 챌린지의 달성률, 체리 레벨, 진행 일차 표시
-- **오늘의 상태**: 최근 시술 후 경과 일수와 현재 케어 단계 (민감기/주의기/회복 중) 표시
-- **이번 달 일정**: 예정된 시술 일정 목록 (D-Day 포함)
+- **Method**: POST
+- **Path**: `/api/onboarding/profiles`
+- **Auth**: Not Required
 
-### 처리 흐름
-1. 사용자 기본 정보 조회
-2. 활성 챌린지 조회 및 달성률/레벨 계산
-3. 최근 시술 정보 조회 및 경과 일수 계산
-4. 예정된 시술 목록 조회
-5. 시술 경과에 따른 케어 메시지 생성
-6. 모든 데이터를 조합하여 응답 생성
+## 처리 흐름
 
-### 성능 최적화
-- 여러 도메인 데이터를 병렬로 조회 (User, Challenge, Procedure)
-- COUNT 쿼리 통합으로 DB 호출 최소화
-
-```mermaid
-sequenceDiagram
-    actor Client
-    participant Controller as DashboardController
-    participant Facade as DashboardFacade
-    participant UserService as UserService
-    participant ChallengeService as ChallengeService
-    participant ProcedureService as UserProcedureService
-    participant CareMessageRepo as CareMessageRepository
-    participant DomainService as DashboardDomainService
-    participant UserRepo as UserRepository
-    participant ChallengeRepo as ChallengeRepository
-    participant RoutineRepo as ChallengeRoutineRepository
-    participant StatisticsRepo as ChallengeStatisticsRepository
-    participant ProcedureRepo as UserProcedureRepository
-    participant DB as Database
-
-    Client->>Controller: GET /api/dashboard
-    activate Controller
-
-    Controller->>Facade: getDashboard(userId)
-    activate Facade
-
-    Note over Facade: 여러 도메인 데이터를 조합
-
-    par 병렬 처리 (성능 최적화)
-        Facade->>UserService: getUser(userId)
-        activate UserService
-        UserService->>UserRepo: findById(userId)
-        activate UserRepo
-        UserRepo->>DB: SELECT * FROM users WHERE id = ?
-        DB-->>UserRepo: User Entity
-        UserRepo-->>UserService: User
-        deactivate UserRepo
-        UserService-->>Facade: User
-        deactivate UserService
-    and
-        Facade->>ChallengeService: getCurrentChallengeWithStats(userId)
-        activate ChallengeService
-        ChallengeService->>ChallengeRepo: findActiveByUserId(userId)
-        activate ChallengeRepo
-        ChallengeRepo->>DB: SELECT * FROM challenges<br/>WHERE user_id = ? AND is_active = true<br/>ORDER BY created_at DESC LIMIT 1
-        DB-->>ChallengeRepo: Challenge 또는 null
-        ChallengeRepo-->>ChallengeService: Optional<Challenge>
-        deactivate ChallengeRepo
-
-        alt Challenge가 존재하는 경우
-            Note over ChallengeService: challenge_statistics에서<br/>달성률 조회
-            ChallengeService->>StatisticsRepo: findByChallengeId(challengeId)
-            activate StatisticsRepo
-            StatisticsRepo->>DB: SELECT * FROM challenge_statistics<br/>WHERE challenge_id = ?
-            DB-->>StatisticsRepo: ChallengeStatistics
-            StatisticsRepo-->>ChallengeService: ChallengeStatistics
-            deactivate StatisticsRepo
-
-            ChallengeService->>ChallengeService: challengeRate = (completed_count / total_routine_count) * 100
-            ChallengeService->>ChallengeService: cherryLevel = calculateCherryLevel(challengeRate)
-        end
-
-        ChallengeService-->>Facade: Optional<ChallengeInfo>
-        deactivate ChallengeService
-    and
-        Facade->>ProcedureService: getRecentProcedure(userId)
-        activate ProcedureService
-        ProcedureService->>ProcedureRepo: findRecentByUserId(userId)
-        activate ProcedureRepo
-        ProcedureRepo->>DB: SELECT up.*, p.*<br/>FROM user_procedures up<br/>JOIN procedures p ON up.procedure_id = p.id<br/>WHERE up.user_id = ? AND up.scheduled_at < NOW()<br/>ORDER BY up.scheduled_at DESC LIMIT 1
-        DB-->>ProcedureRepo: UserProcedure with Procedure 또는 null
-        ProcedureRepo-->>ProcedureService: Optional<UserProcedure>
-        deactivate ProcedureRepo
-        ProcedureService-->>Facade: Optional<RecentProcedureInfo>
-        deactivate ProcedureService
-    and
-        Facade->>ProcedureService: getUpcomingProcedures(userId)
-        activate ProcedureService
-        ProcedureService->>ProcedureRepo: findUpcomingByUserId(userId)
-        activate ProcedureRepo
-        ProcedureRepo->>DB: SELECT up.*, p.*<br/>FROM user_procedures up<br/>JOIN procedures p ON up.procedure_id = p.id<br/>WHERE up.user_id = ? AND up.scheduled_at >= NOW()<br/>ORDER BY up.scheduled_at ASC
-        DB-->>ProcedureRepo: List<UserProcedure> with Procedure
-        ProcedureRepo-->>ProcedureService: List<UserProcedure>
-        deactivate ProcedureRepo
-        ProcedureService-->>Facade: List<UpcomingProcedureInfo>
-        deactivate ProcedureService
-    end
-
-    alt RecentProcedure가 존재하는 경우
-        Note over Facade: todayStatus 정보 생성
-
-        Facade->>DomainService: calculateDaysSinceLastTreatment(recentProcedure)
-        activate DomainService
-        DomainService->>DomainService: DAYS_BETWEEN(scheduledAt, now())
-        DomainService-->>Facade: daysSinceLastTreatment
-        deactivate DomainService
-
-        Facade->>DomainService: determineStatus(daysSince, downtimeDays)
-        activate DomainService
-        DomainService->>DomainService: daysSince <= 2 ? "민감기" :<br/>daysSince <= 5 ? "주의기" : "회복 중"
-        DomainService-->>Facade: status
-        deactivate DomainService
-
-        Facade->>CareMessageRepo: findByDate(daysSinceLastTreatment)
-        activate CareMessageRepo
-        CareMessageRepo->>DB: SELECT * FROM care_messages<br/>WHERE date = ?
-        DB-->>CareMessageRepo: CareMessage 또는 null
-        CareMessageRepo-->>Facade: Optional<CareMessage>
-        deactivate CareMessageRepo
-
-        Facade->>Facade: careMessage = careMessage.orElse(<br/>procedureName + " 후 케어가 필요해요")
-    end
-
-    Note over Facade: 조회된 데이터를 조합하여<br/>DashboardResponse 생성
-    Facade->>Facade: buildDashboardResponse(<br/>user, challengeInfo, recentProcedure,<br/>upcomingProcedures, todayStatus)
-
-    Facade-->>Controller: DashboardResponse
-    deactivate Facade
-
-    Controller->>Controller: ApiResponse.success(response)
-    Controller-->>Client: 200 OK<br/>{"code":"S200", "message":"성공", "data":{...}}
-    deactivate Controller
-```
-
-## 2. 온보딩
-
-### 기능 설명
-신규 사용자의 기본 프로필을 생성합니다.
-
-### 주요 기능
-- 사용자 이름과 나이 입력
-- 기본 사용자 계정 생성
-
-### 처리 흐름
-1. 사용자 입력 검증 (이름 필수, 나이 1-150세)
+1. 이름, 나이 입력 검증
 2. User 엔티티 생성 및 저장
-3. 신규 사용자 응답 생성 (챌린지/시술 데이터 없음)
-
-### 검증 사항
-- **나이 범위**: 1세 이상 150세 이하
-- **필수 필드**: 이름, 나이
-
-### 응답 특징
-- 신규 사용자이므로 `weeklyStreak`, `todayStatus`는 null
-- `todayCare.routines`는 빈 배열
+3. 생성된 사용자 ID 반환
 
 ```mermaid
 sequenceDiagram
     actor Client
     participant Controller as OnboardingController
-    participant UserService as UserService
+    participant Service as OnboardingService
     participant UserRepo as UserRepository
     participant DB as Database
 
-    Client->>Controller: POST /api/onboarding/profiles<br/>{name, age}
+    Client->>Controller: POST /api/onboarding/profiles
     activate Controller
 
-    Note over Controller: @Valid로 DTO 검증<br/>(name 필수, age: 1-150)
+    Note over Controller: @Valid 검증<br/>(name 필수, age: 1-150)
 
-    Controller->>UserService: createUser(name, age)
-    activate UserService
-
-    Note over UserService: 나이 범위 검증
-    alt age < 1 또는 age > 150
-        UserService-->>Controller: throw InvalidAgeException
-        Controller-->>Client: 400 Bad Request<br/>{"code":"E001", "message":"나이는 1세~150세 사이여야 합니다"}
+    alt 입력값 오류
+        Controller-->>Client: 400 Bad Request (C001)
     end
 
-    Note over UserService: User 엔티티 생성
-    UserService->>UserService: User.create(name, age)
+    Controller->>Service: createProfile(request)
+    activate Service
 
-    UserService->>UserRepo: save(user)
+    Note over Service: @Transactional
+
+    alt 나이 범위 오류 (1-150 밖)
+        Service-->>Controller: UserException (U003)
+        Controller-->>Client: 400 Bad Request (U003)
+    end
+
+    Note over Service: User 엔티티 생성
+    Service->>Service: User.builder()<br/>.name(name)<br/>.age(age)<br/>.build()
+
+    Service->>UserRepo: save(user)
     activate UserRepo
-    UserRepo->>DB: INSERT INTO users (name, age)<br/>VALUES (?, ?)
+    UserRepo->>DB: INSERT INTO users<br/>(name, age, created_at, updated_at)
     DB-->>UserRepo: User (with ID)
-    UserRepo-->>UserService: User
+    UserRepo-->>Service: User
     deactivate UserRepo
 
-    UserService-->>Controller: User
-    deactivate UserService
+    Note over Service: Response DTO 생성
+    Service->>Service: OnboardingResponseDto.of(<br/>userId, name, createdAt)
 
-    Note over Controller: 신규 사용자 응답 생성<br/>빈 데이터 구조 (챌린지/시술 없음)
-    Controller->>Controller: buildOnboardingResponse(user)
+    Service-->>Controller: OnboardingResponseDto
+    deactivate Service
 
-    Note over Controller: 응답 구조:<br/>- name, date<br/>- weeklyStreak: null<br/>- todayStatus: null<br/>- todayCare.routines: []
-
-    Controller-->>Client: 201 Created<br/>{"code":"S200", "message":"성공",<br/>"data": {name, date, weeklyStreak: null, todayStatus: null, todayCare: {routines: []}}}
+    Controller-->>Client: 200 OK (S200)
     deactivate Controller
+
 ```
 
-## 3. 시술 일정 추가
+## 검증 사항
 
-### 기능 설명
-사용자가 받을 시술 일정을 등록합니다. 여러 시술을 같은 날짜/시간에 일괄 등록할 수 있습니다.
+- **이름**: 필수, 최대 50자
+- **나이**: 1-150세
 
-### 주요 기능
-- 여러 시술을 동시에 예약 (예: 보톡스 + 레이저 토닝)
-- 각 시술별 개인 다운타임 설정 가능
-- 시술 유효성 및 다운타임 범위 검증
+## 에러 코드
 
-### 처리 흐름
-1. 시술 존재 여부 Batch 조회
-2. 각 시술의 다운타임 범위 검증
-3. 여러 시술을 Batch Insert로 일괄 저장
-4. 저장된 시술 정보 응답
+- **C001**: 입력값이 올바르지 않습니다
+- **U002**: 유효하지 않은 사용자 이름입니다
+- **U003**: 유효하지 않은 나이입니다 (1-150세)
 
-### 성능 최적화
-- **N+1 문제 해결**: 시술 존재 여부를 `findAllById`로 Batch 조회
-- **Batch Insert**: `saveAll()`로 여러 시술을 한 번에 저장
+# 2. 메인 대시보드 조회
 
-### 검증 사항
-- **시술 존재**: 요청한 시술 ID가 모두 존재하는지 확인
-- **다운타임 범위**: 각 시술의 min/max 다운타임 범위 내인지 확인
+## API 정보
+
+- **Method**: GET
+- **Path**: `/api/main-dashboard`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 사용자 존재 확인
+2. 활성 챌린지 조회 (체리 레벨, 달성률 계산)
+3. 다운타임 진행 중인 최근 시술 조회 (단계별/시간순 정렬)
+4. 예정된 시술 조회 (날짜별 그룹핑, 최대 3개 날짜)
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as MainDashboardController
+    participant Facade as MainDashboardFacade
+    participant UserRepo as UserRepository
+    participant ChallengeRepo as ChallengeRepository
+    participant StatisticsRepo as ChallengeStatisticsRepository
+    participant ProcedureRepo as UserProcedureRepository
+    participant DB as Database
+
+    Client->>Controller: GET /api/main-dashboard
+    activate Controller
+    Note over Controller: X-User-Id Header로 userId 획득
+
+    Controller->>Facade: getMainDashboard(userId)
+    activate Facade
+
+    Facade->>UserRepo: findById(userId)
+    activate UserRepo
+    UserRepo->>DB: SELECT * FROM users WHERE id = ?
+    DB-->>UserRepo: User
+    UserRepo-->>Facade: Optional<User>
+    deactivate UserRepo
+
+    alt User 없음
+        Facade-->>Controller: UserException (U001)
+        Controller-->>Client: 404 Not Found (U001)
+    end
+
+    Note over Facade: 활성 챌린지 조회
+    Facade->>ChallengeRepo: findByUserIdAndIsActive(userId, true)
+    activate ChallengeRepo
+    ChallengeRepo->>DB: SELECT * FROM challenges<br/>WHERE user_id = ? AND is_active = true
+    DB-->>ChallengeRepo: Challenge
+    ChallengeRepo-->>Facade: Optional<Challenge>
+    deactivate ChallengeRepo
+
+    alt Challenge 존재
+        Facade->>StatisticsRepo: findByChallengeId(challengeId)
+        activate StatisticsRepo
+        StatisticsRepo->>DB: SELECT * FROM challenge_statistics
+        DB-->>StatisticsRepo: ChallengeStatistics
+        StatisticsRepo-->>Facade: Optional<ChallengeStatistics>
+        deactivate StatisticsRepo
+
+        Note over Facade: 달성률 및 체리 레벨 계산<br/>challengeRate = (completedCount / totalCount) * 100<br/>cherryLevel = calculateLevel(rate)<br/>- 0-25%: 레벨 1<br/>- 26-50%: 레벨 2<br/>- 51-75%: 레벨 3<br/>- 76-100%: 레벨 4
+    end
+
+    Note over Facade: 다운타임 진행 중인 시술 조회
+    Facade->>ProcedureRepo: findRecentProceduresInDowntime(userId)
+    activate ProcedureRepo
+    ProcedureRepo->>DB: SELECT up.*, p.*<br/>FROM user_procedures up<br/>JOIN procedures p ON up.procedure_id = p.id<br/>WHERE up.user_id = ?<br/>AND up.scheduled_at < NOW()<br/>AND DATEDIFF(NOW(), up.scheduled_at) <= up.downtime_days<br/>ORDER BY currentPhase, scheduled_at DESC
+    DB-->>ProcedureRepo: List<UserProcedure>
+    ProcedureRepo-->>Facade: List<UserProcedure>
+    deactivate ProcedureRepo
+
+    Note over Facade: 각 시술의 현재 단계 계산<br/>daysSince = DAYS_BETWEEN(scheduledAt, now) + 1<br/>currentPhase 계산:<br/>- 첫 1/3: SENSITIVE<br/>- 중간 1/3: CAUTION<br/>- 마지막 1/3: RECOVERY
+
+    Note over Facade: 예정된 시술 조회
+    Facade->>ProcedureRepo: findUpcomingProcedures(userId)
+    activate ProcedureRepo
+    ProcedureRepo->>DB: SELECT up.*, p.*<br/>FROM user_procedures up<br/>JOIN procedures p ON up.procedure_id = p.id<br/>WHERE up.user_id = ?<br/>AND up.scheduled_at >= NOW()<br/>ORDER BY up.scheduled_at ASC
+    DB-->>ProcedureRepo: List<UserProcedure>
+    ProcedureRepo-->>Facade: List<UserProcedure>
+    deactivate ProcedureRepo
+
+    Note over Facade: 날짜별 그룹핑 (최대 3개 날짜)<br/>같은 날짜의 시술:<br/>- count: 시술 개수<br/>- name: 가장 긴 다운타임의 시술명<br/>- dDay: DAYS_BETWEEN(today, date)
+
+    Note over Facade: MainDashboardResponse 생성
+    Facade->>Facade: MainDashboardResponseDto.of(<br/>date, dayOfWeek, challengeName,<br/>cherryLevel, challengeRate,<br/>recentProcedures, upcomingProcedures)
+
+    Facade-->>Controller: MainDashboardResponseDto
+    deactivate Facade
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+## 비즈니스 로직
+
+### 체리 레벨 계산
+
+```
+- 0-25%: 레벨 1
+- 26-50%: 레벨 2
+- 51-75%: 레벨 3
+- 76-100%: 레벨 4
+- 활성 챌린지 없음: 레벨 0
+```
+
+### 다운타임 단계 (currentPhase)
+
+```
+다운타임 일수를 3으로 나눈 기간별:
+- SENSITIVE: 첫 1/3 기간
+- CAUTION: 중간 1/3 기간
+- RECOVERY: 마지막 1/3 기간
+```
+
+### recentProcedures 정렬
+
+```
+1순위: 단계별 (SENSITIVE > CAUTION > RECOVERY)
+2순위: 같은 단계 내에서 최근 시술 순
+```
+
+## 에러 코드
+
+- **U001**: 사용자를 찾을 수 없습니다
+
+# 3. 월별 캘린더 조회
+
+## API 정보
+
+- **Method**: GET
+- **Path**: `/api/calendar/monthly?year={year}&month={month}`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 월 범위 검증 (1-12)
+2. 해당 월의 일자별 시술 개수 집계
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as CalendarController
+    participant Service as CalendarService
+    participant UserProcedureRepo as UserProcedureRepository
+    participant DB as Database
+
+    Client->>Controller: GET /api/calendar/monthly?year=2026&month=1
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    alt month < 1 || month > 12
+        Controller-->>Client: 400 Bad Request (C001)
+    end
+
+    Controller->>Service: getMonthlyCalendar(userId, year, month)
+    activate Service
+
+    Note over Service: 월 범위 계산<br/>startDate = LocalDate.of(year, month, 1)<br/>endDate = startDate.plusMonths(1).minusDays(1)
+
+    Service->>UserProcedureRepo: countProceduresByDateInMonth(userId, startDate, endDate)
+    activate UserProcedureRepo
+    UserProcedureRepo->>DB: SELECT DAY(scheduled_at) as day,<br/>       COUNT(*) as count<br/>FROM user_procedures<br/>WHERE user_id = ?<br/>AND scheduled_at BETWEEN ? AND ?<br/>GROUP BY DAY(scheduled_at)
+    DB-->>UserProcedureRepo: Map<Integer, Long>
+    UserProcedureRepo-->>Service: Map<Integer, Long>
+    deactivate UserProcedureRepo
+
+    Note over Service: Response 생성<br/>dailyProcedureCounts: {1: 2, 5: 1, 10: 3}
+
+    Service-->>Controller: CalendarMonthlyResponseDto
+    deactivate Service
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+---
+
+# 4. 일자별 시술 상세 조회
+
+## API 정보
+
+- **Method**: GET
+- **Path**: `/api/calendar/daily?date={date}`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 특정 날짜의 시술 목록 조회
+2. 시술 정보와 다운타임 포함하여 반환
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as CalendarController
+    participant Service as CalendarService
+    participant UserProcedureRepo as UserProcedureRepository
+    participant DB as Database
+
+    Client->>Controller: GET /api/calendar/daily?date=2026-01-15
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    Controller->>Service: getDailyCalendar(userId, date)
+    activate Service
+
+    Service->>UserProcedureRepo: findByUserIdAndDate(userId, date)
+    activate UserProcedureRepo
+    UserProcedureRepo->>DB: SELECT up.*, p.*<br/>FROM user_procedures up<br/>JOIN procedures p ON up.procedure_id = p.id<br/>WHERE up.user_id = ?<br/>AND DATE(up.scheduled_at) = ?<br/>ORDER BY up.scheduled_at ASC
+    DB-->>UserProcedureRepo: List<UserProcedure>
+    UserProcedureRepo-->>Service: List<UserProcedure>
+    deactivate UserProcedureRepo
+
+    Note over Service: Response 생성<br/>eventCount: 시술 개수<br/>events: 시술 목록 (type: "PROCEDURE")
+
+    Service-->>Controller: CalendarDailyResponseDto
+    deactivate Service
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+---
+
+# 5. 시술 다운타임 상세 조회
+
+## API 정보
+
+- **Method**: GET
+- **Path**: `/api/calendar/events/{id}/downtime`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 시술 조회 및 권한 확인
+2. 다운타임 기간 계산 (민감기/주의기/회복기)
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as CalendarController
+    participant Service as CalendarService
+    participant UserProcedureRepo as UserProcedureRepository
+    participant DB as Database
+
+    Client->>Controller: GET /api/calendar/events/123/downtime
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    alt id <= 0
+        Controller-->>Client: 400 Bad Request (C001)
+    end
+
+    Controller->>Service: getProcedureDowntime(userId, userProcedureId)
+    activate Service
+
+    Service->>UserProcedureRepo: findById(userProcedureId)
+    activate UserProcedureRepo
+    UserProcedureRepo->>DB: SELECT up.*, p.*<br/>FROM user_procedures up<br/>JOIN procedures p ON up.procedure_id = p.id<br/>WHERE up.id = ?
+    DB-->>UserProcedureRepo: UserProcedure
+    UserProcedureRepo-->>Service: Optional<UserProcedure>
+    deactivate UserProcedureRepo
+
+    alt UserProcedure 없음
+        Service-->>Controller: UserProcedureException (UP002)
+        Controller-->>Client: 404 Not Found (UP002)
+    end
+
+    Note over Service: 권한 검증
+    alt userProcedure.userId != userId
+        Service-->>Controller: UserProcedureException (FORBIDDEN)
+        Controller-->>Client: 403 Forbidden
+    end
+
+    Note over Service: 다운타임 기간 계산<br/><br/>downtimeDays를 3으로 나눔<br/>몫 = period, 나머지 = remainder<br/><br/>sensitiveDays = period + (remainder >= 1 ? 1 : 0)<br/>cautionDays = period + (remainder >= 2 ? 1 : 0)<br/>recoveryDays = period<br/><br/>예: 7일 = 7÷3 = 2...1<br/>- 민감기: 3일 (2+1)<br/>- 주의기: 2일<br/>- 회복기: 2일
+
+    Note over Service: Response 생성<br/>sensitiveDays: [날짜 배열]<br/>cautionDays: [날짜 배열]<br/>recoveryDays: [날짜 배열]
+
+    Service-->>Controller: ProcedureDowntimeResponseDto
+    deactivate Service
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+## 다운타임 계산 규칙
+
+```
+다운타임 일수를 3으로 나눔:
+- 나머지 0: 균등 분할
+- 나머지 1: 민감기에 1일 추가
+- 나머지 2: 민감기, 주의기에 각 1일 추가
+
+예시:
+7일 = 7÷3 = 2...1
+→ 민감기 3일, 주의기 2일, 회복기 2일
+
+8일 = 8÷3 = 2...2
+→ 민감기 3일, 주의기 3일, 회복기 2일
+```
+
+## 에러 코드
+
+- **C001**: 입력값이 올바르지 않습니다 (id가 0 이하)
+- **U001**: 사용자를 찾을 수 없습니다
+- **UP001**: 다운타임 일수는 0일 이상 30일 이하여야 합니다
+- **UP002**: 시술 일정을 찾을 수 없습니다
+
+# 6. 피부 고민 목록 조회
+
+## API 정보
+
+- **Method**: GET
+- **Path**: `/api/worries`
+- **Auth**: Not Required
+
+## 처리 흐름
+
+1. 전체 피부 고민 목록 조회
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as WorryController
+    participant Service as WorryService
+    participant WorryRepo as WorryRepository
+    participant DB as Database
+
+    Client->>Controller: GET /api/worries
+    activate Controller
+
+    Controller->>Service: getAllWorries()
+    activate Service
+
+    Service->>WorryRepo: findAll()
+    activate WorryRepo
+    WorryRepo->>DB: SELECT * FROM worries<br/>ORDER BY id ASC
+    DB-->>WorryRepo: List<Worry>
+    WorryRepo-->>Service: List<Worry>
+    deactivate WorryRepo
+
+    Note over Service: DTO 변환<br/>id, content
+
+    Service-->>Controller: List<WorryResponseDto>
+    deactivate Service
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+---
+
+# 7. 시술 목록 조회
+
+## API 정보
+
+- **Method**: GET
+- **Path**: `/api/procedures?keyword={keyword}&worryId={worryId}`
+- **Auth**: Not Required
+
+## 처리 흐름
+
+1. 키워드 검색 (선택)
+2. 피부 고민별 필터링 (선택)
+3. 시술 목록 반환
 
 ```mermaid
 sequenceDiagram
     actor Client
     participant Controller as ProcedureController
+    participant Service as ProcedureService
+    participant ProcedureRepo as ProcedureRepository
+    participant DB as Database
+
+    Client->>Controller: GET /api/procedures?keyword=보톡스&worryId=1
+    activate Controller
+
+    Controller->>Service: getProcedures(keyword, worryId)
+    activate Service
+
+    alt keyword와 worryId 모두 제공
+        Service->>ProcedureRepo: findByKeywordAndWorryId(keyword, worryId)
+        activate ProcedureRepo
+        ProcedureRepo->>DB: SELECT p.*<br/>FROM procedures p<br/>JOIN procedure_worries pw ON p.id = pw.procedure_id<br/>WHERE p.name LIKE %keyword%<br/>AND pw.worry_id = ?<br/>ORDER BY p.name ASC
+        DB-->>ProcedureRepo: List<Procedure>
+        ProcedureRepo-->>Service: List<Procedure>
+        deactivate ProcedureRepo
+    else keyword만 제공
+        Service->>ProcedureRepo: findByKeyword(keyword)
+        activate ProcedureRepo
+        ProcedureRepo->>DB: SELECT * FROM procedures<br/>WHERE name LIKE %keyword%<br/>ORDER BY name ASC
+        DB-->>ProcedureRepo: List<Procedure>
+        ProcedureRepo-->>Service: List<Procedure>
+        deactivate ProcedureRepo
+    else worryId만 제공
+        Service->>ProcedureRepo: findByWorryId(worryId)
+        activate ProcedureRepo
+        ProcedureRepo->>DB: SELECT p.*<br/>FROM procedures p<br/>JOIN procedure_worries pw ON p.id = pw.procedure_id<br/>WHERE pw.worry_id = ?<br/>ORDER BY p.name ASC
+        DB-->>ProcedureRepo: List<Procedure>
+        ProcedureRepo-->>Service: List<Procedure>
+        deactivate ProcedureRepo
+    else 파라미터 없음
+        Service->>ProcedureRepo: findAll()
+        activate ProcedureRepo
+        ProcedureRepo->>DB: SELECT * FROM procedures<br/>ORDER BY name ASC
+        DB-->>ProcedureRepo: List<Procedure>
+        ProcedureRepo-->>Service: List<Procedure>
+        deactivate ProcedureRepo
+    end
+
+    Note over Service: DTO 변환<br/>id, name, category,<br/>minDowntimeDays, maxDowntimeDays
+
+    Service-->>Controller: ProcedureListResponseDto
+    deactivate Service
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+---
+
+# 8. 시술 일정 추가
+
+## API 정보
+
+- **Method**: POST
+- **Path**: `/api/user-procedures`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 시술 존재 여부 Batch 조회
+2. 다운타임 범위 검증
+3. Batch Insert로 일괄 저장
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as UserProcedureController
     participant Service as UserProcedureService
     participant ProcedureRepo as ProcedureRepository
     participant UserProcedureRepo as UserProcedureRepository
     participant DB as Database
 
-    Client->>Controller: POST /api/procedures<br/>{scheduledAt, procedures: [{procedureId, downtimeDays}]}
+    Client->>Controller: POST /api/user-procedures
     activate Controller
-
-    Note over Controller: @Valid로 DTO 검증<br/>(scheduledAt, procedures 필수)
+    Note over Controller: X-User-Id Header
 
     Controller->>Service: createUserProcedures(userId, request)
     activate Service
 
-    Note over Service: @Transactional<br/>여러 시술을 같은 시간에 일괄 생성
+    Note over Service: @Transactional
 
-    Note over Service: Batch 조회로 N+1 문제 해결
-    Service->>Service: procedureIds = extract(request.procedures)
+    Note over Service: procedureIds 추출
+    Service->>Service: procedureIds = <br/>request.procedures.map(p -> p.procedureId)
 
+    Note over Service: Batch 조회 (N+1 방지)
     Service->>ProcedureRepo: findAllById(procedureIds)
     activate ProcedureRepo
     ProcedureRepo->>DB: SELECT * FROM procedures<br/>WHERE id IN (?, ?, ...)
     DB-->>ProcedureRepo: List<Procedure>
-    ProcedureRepo-->>Service: Map<Long, Procedure>
+    ProcedureRepo-->>Service: List<Procedure>
     deactivate ProcedureRepo
 
     Note over Service: 존재하지 않는 시술 검증
-    Service->>Service: notFoundIds = procedureIds - foundIds
-
-    alt 존재하지 않는 시술이 있는 경우
-        Service-->>Controller: throw ProceduresNotFoundException(notFoundIds)
-        Note over Service: @Transactional 롤백
-        Controller-->>Client: 404 Not Found<br/>{"code":"E404", "message":"시술을 찾을 수 없습니다: [ids]"}
+    alt 존재하지 않는 시술
+        Service-->>Controller: ProcedureException (P003)
+        Controller-->>Client: 404 Not Found (P003)
     end
 
-    Note over Service: 다운타임 범위 검증
-    loop 각 procedure에 대해
-        Service->>Service: validateDowntimeDays(procedure, downtimeDays)
+    Note over Service: Map으로 변환 (ID -> Procedure)
+    Service->>Service: procedureMap = toMap(procedures)
 
-        alt downtimeDays가 범위 밖인 경우
-            Service-->>Controller: throw InvalidDowntimeException
-            Controller-->>Client: 400 Bad Request<br/>{"code":"E001", "message":"다운타임은 N일~M일 사이여야 합니다"}
+    Note over Service: UserProcedure 엔티티 생성
+    loop 각 procedure request
+        Service->>Service: procedure = procedureMap.get(procedureId)
+
+        Note over Service: 다운타임 범위 검증
+        alt downtimeDays < 0
+            Service-->>Controller: ProcedureException (P002)
+            Controller-->>Client: 400 Bad Request (P002)
         end
 
-        Note over Service: UserProcedure 엔티티 생성
-        Service->>Service: userProcedures.add(<br/>UserProcedure.create(userId, procedureId, scheduledAt, downtimeDays))
+        Service->>Service: userProcedures.add(<br/>UserProcedure.builder()<br/>.userId(userId)<br/>.procedureId(procedureId)<br/>.scheduledAt(scheduledAt)<br/>.downtimeDays(downtimeDays)<br/>.build())
     end
 
     Note over Service: Batch Insert
     Service->>UserProcedureRepo: saveAll(userProcedures)
     activate UserProcedureRepo
     UserProcedureRepo->>DB: INSERT INTO user_procedures<br/>(user_id, procedure_id, scheduled_at, downtime_days)<br/>VALUES (?, ?, ?, ?), (?, ?, ?, ?), ...
-    DB-->>UserProcedureRepo: List<UserProcedure> (with IDs)
+    DB-->>UserProcedureRepo: List<UserProcedure>
     UserProcedureRepo-->>Service: List<UserProcedure>
     deactivate UserProcedureRepo
 
-    Note over Service: 응답 DTO 생성 (재조회 불필요)
-    Service->>Service: toUserProcedureResponses(userProcedures, procedureMap)
+    Note over Service: Response 생성
+    Service->>Service: toResponses(userProcedures, procedureMap)
 
-    Service-->>Controller: UserProcedureResponses
+    Service-->>Controller: UserProcedureCreateResponseDto
     deactivate Service
 
-    Controller-->>Client: 201 Created<br/>{"code":"S200", "message":"시술 일정이 추가되었습니다", "data":{...}}
+    Controller-->>Client: 200 OK (S200)
     deactivate Controller
+
 ```
 
-## 4. 챌린지 조회
+## 에러 코드
 
-### 기능 설명
-현재 진행 중인 챌린지의 상세 정보와 오늘의 루틴 목록을 조회합니다.
+- **C001**: 입력값이 올바르지 않습니다
+- **U001**: 사용자를 찾을 수 없습니다
+- **P001**: 다운타임 범위가 유효하지 않습니다
+- **P002**: 다운타임은 0 이상이어야 합니다
+- **P003**: 시술을 찾을 수 없습니다
 
-### 주요 기능
-- 챌린지 진행 상황 표시 (현재 일차, 달성률, 체리 레벨)
-- 오늘의 루틴 목록과 완료 여부
-- 응원 메시지 생성
+# 9. 홈케어 루틴 목록 조회
 
-### 처리 흐름
-1. 활성 챌린지 조회
-2. 오늘 날짜의 루틴 목록 조회
-3. 현재 진행 일차 계산 (시작일부터 경과 일수)
-4. 전체 달성률 계산 (완료 루틴 / 전체 루틴)
-5. 달성률 기반 체리 레벨 계산
-6. 진행 일차 기반 응원 메시지 생성
+## API 정보
 
-### 성능 최적화
-- COUNT 쿼리 통합: 완료/전체 루틴 수를 한 번에 조회
+- **Method**: GET
+- **Path**: `/api/challenges/homecare-routines`
+- **Auth**: Not Required
 
-### 비즈니스 로직
-- **체리 레벨**: 달성률에 따라 1-3 레벨 (0-33%: 1, 34-66%: 2, 67-100%: 3)
-- **응원 메시지**: "N일차 루틴입니다. 오늘도 피부를 위해 힘내봐요!"
+## 처리 흐름
+
+1. 전체 홈케어 루틴 목록 조회
 
 ```mermaid
 sequenceDiagram
     actor Client
-    participant Controller as ChallengeController
-    participant Service as ChallengeService
-    participant DomainService as ChallengeStatusDomainService
-    participant Repo as ChallengeRepository
-    participant RoutineRepo as ChallengeRoutineRepository
-    participant StatisticsRepo as ChallengeStatisticsRepository
+    participant Controller as HomecareRoutineController
+    participant Service as HomecareRoutineService
+    participant HomecareRepo as HomecareRoutineRepository
     participant DB as Database
 
-    Client->>Controller: GET /api/challenges
+    Client->>Controller: GET /api/challenges/homecare-routines
     activate Controller
 
-    Controller->>Service: getCurrentChallenge(userId)
+    Controller->>Service: getAllHomecareRoutines()
     activate Service
 
-    Service->>Repo: findActiveByUserId(userId)
-    activate Repo
-    Repo->>DB: SELECT * FROM challenges<br/>WHERE user_id = ? AND is_active = true<br/>ORDER BY created_at DESC LIMIT 1
-    DB-->>Repo: Challenge 또는 null
-    Repo-->>Service: Optional<Challenge>
-    deactivate Repo
+    Service->>HomecareRepo: findAll()
+    activate HomecareRepo
+    HomecareRepo->>DB: SELECT * FROM homecare_routines<br/>ORDER BY id ASC
+    DB-->>HomecareRepo: List<HomecareRoutine>
+    HomecareRepo-->>Service: List<HomecareRoutine>
+    deactivate HomecareRepo
 
-    alt 활성 챌린지가 없음
-        Service-->>Controller: null
-        Controller->>Controller: ApiResponse.success(null)
-        Controller-->>Client: 200 OK<br/>{"code":"S200", "message":"성공", "data": null}
-    end
+    Note over Service: DTO 변환<br/>id, name, description
 
-    Note over Service: 오늘의 루틴 조회
-    Service->>RoutineRepo: findByChallengeIdAndScheduledDate(challengeId, today)
-    activate RoutineRepo
-    RoutineRepo->>DB: SELECT * FROM challenge_routines<br/>WHERE challenge_id = ? AND scheduled_date = ?
-    DB-->>RoutineRepo: List<ChallengeRoutine>
-    RoutineRepo-->>Service: List<ChallengeRoutine>
-    deactivate RoutineRepo
-
-    Note over Service: 현재 진행 일차 계산
-    Service->>DomainService: calculateCurrentDay(challenge)
-    activate DomainService
-    DomainService->>DomainService: DAYS_BETWEEN(startDate, today) + 1
-    DomainService-->>Service: currentDay
-    deactivate DomainService
-
-    Note over Service: challenge_statistics에서<br/>달성률 조회
-    Service->>StatisticsRepo: findByChallengeId(challengeId)
-    activate StatisticsRepo
-    StatisticsRepo->>DB: SELECT * FROM challenge_statistics<br/>WHERE challenge_id = ?
-    DB-->>StatisticsRepo: ChallengeStatistics
-    StatisticsRepo-->>Service: ChallengeStatistics
-    deactivate StatisticsRepo
-
-    Service->>Service: challengeRate = (completed_count / total_routine_count) * 100
-
-    Note over Service: 체리 레벨 계산
-    Service->>DomainService: calculateCherryLevel(challengeRate)
-    activate DomainService
-    DomainService->>DomainService: challengeRate에 따른 레벨 계산<br/>(예: 0-33%=1, 34-66%=2, 67-100%=3)
-    DomainService-->>Service: cherryLevel
-    deactivate DomainService
-
-    Note over Service: 응원 메시지 생성
-    Service->>DomainService: generateCheeringMessage(currentDay)
-    activate DomainService
-    DomainService->>DomainService: "N일차 루틴입니다. 오늘도 피부를 위해 힘내봐요!"
-    DomainService-->>Service: cheeringMessage
-    deactivate DomainService
-
-    Note over Service: 응답 DTO 생성
-    Service->>Service: toChallengeResponse(<br/>challenge, currentDay, challengeRate,<br/>successRate, cherryLevel, cheeringMessage,<br/>todayRoutines)
-
-    Note over Service: 응답 구조:<br/>- challengeRate: 전체 달성률<br/>- successRate: challengeRate와 동일<br/>- routines: 오늘의 루틴 목록
-
-    Service-->>Controller: ChallengeResponse
+    Service-->>Controller: List<HomecareRoutineResponseDto>
     deactivate Service
 
-    Controller->>Controller: ApiResponse.success(response)
-    Controller-->>Client: 200 OK<br/>{"code":"S200", "message":"성공", "data":{...}}
+    Controller-->>Client: 200 OK (CH008)
     deactivate Controller
+
 ```
 
-## 5. 루틴 완료 체크
+---
 
-### 기능 설명
-오늘의 루틴 완료 여부를 업데이트합니다.
+# 10. AI 챌린지 추천
 
-### 주요 기능
-- 루틴 완료/미완료 상태 토글
-- 권한 검증으로 다른 사용자의 루틴 수정 방지
+## API 정보
 
-### 처리 흐름
-1. 루틴 조회 (Challenge와 JOIN으로 소유자 확인)
-2. 권한 검증 (요청 사용자 = 챌린지 소유자)
-3. 완료 상태 업데이트
-4. 업데이트된 루틴 정보 응답
+- **Method**: POST
+- **Path**: `/api/challenges/ai-recommendations`
+- **Auth**: Required (X-User-Id Header)
 
-### 보안
-- **권한 검증**: 다른 사용자의 루틴을 수정할 수 없도록 방지
+## 처리 흐름
 
-### 검증 사항
-- 루틴 존재 여부
-- 소유자 일치 여부
+1. 홈케어 루틴 ID 검증
+2. OpenAI API 호출하여 루틴 추천
+3. 추천 결과 파싱 및 반환
 
 ```mermaid
 sequenceDiagram
     actor Client
-    participant Controller as ChallengeController
-    participant Service as ChallengeRoutineService
-    participant RoutineRepo as ChallengeRoutineRepository
-    participant StatisticsRepo as ChallengeStatisticsRepository
-    participant ChallengeRepo as ChallengeRepository
+    participant Controller as ChallengeRecommendationController
+    participant Service as AiChallengeRecommendationService
+    participant HomecareRepo as HomecareRoutineRepository
+    participant PromptTemplate as ChallengePromptTemplate
+    participant OpenAiClient as OpenAiClient
+    participant OpenAI as OpenAI API
     participant DB as Database
 
-    Client->>Controller: PATCH /api/challenges/routines/{routineId}<br/>{isCompleted: true}
+    Client->>Controller: POST /api/challenges/ai-recommendations
     activate Controller
+    Note over Controller: X-User-Id Header
 
-    Controller->>Service: updateRoutineStatus(userId, routineId, isCompleted)
+    Controller->>Service: getAiRecommendation(userId, request)
     activate Service
 
-    Note over Service: @Transactional
-
-    Note over Service: 루틴 + 챌린지 조회로 권한 검증
-    Service->>RoutineRepo: findByIdWithChallenge(routineId)
-    activate RoutineRepo
-    RoutineRepo->>DB: SELECT cr.*, c.*<br/>FROM challenge_routines cr<br/>JOIN challenges c ON cr.challenge_id = c.id<br/>WHERE cr.id = ?
-    DB-->>RoutineRepo: ChallengeRoutine with Challenge 또는 null
-    RoutineRepo-->>Service: Optional<ChallengeRoutine>
-    deactivate RoutineRepo
-
-    alt 루틴이 존재하지 않음
-        Service-->>Controller: throw RoutineNotFoundException
-        Controller-->>Client: 404 Not Found<br/>{"code":"E404", "message":"루틴을 찾을 수 없습니다"}
+    Note over Service: homecareRoutineId 검증 (1-6)
+    alt homecareRoutineId < 1 || > 6
+        Service-->>Controller: ChallengeException (CH001)
+        Controller-->>Client: 400 Bad Request (CH001)
     end
 
-    Note over Service: 권한 검증 (보안 중요!)
-    Service->>Service: validateOwnership(routine.challenge.userId, userId)
+    Note over Service: 홈케어 루틴 조회
+    Service->>HomecareRepo: findById(homecareRoutineId)
+    activate HomecareRepo
+    HomecareRepo->>DB: SELECT * FROM homecare_routines<br/>WHERE id = ?
+    DB-->>HomecareRepo: HomecareRoutine
+    HomecareRepo-->>Service: Optional<HomecareRoutine>
+    deactivate HomecareRepo
 
-    alt 다른 사용자의 루틴인 경우
-        Service-->>Controller: throw UnauthorizedException
-        Controller-->>Client: 403 Forbidden<br/>{"code":"E403", "message":"권한이 없습니다"}
+    Note over Service: 프롬프트 생성
+    Service->>PromptTemplate: buildPrompt(homecareRoutine)
+    activate PromptTemplate
+    PromptTemplate-->>Service: prompt
+    deactivate PromptTemplate
+
+    Note over Service: OpenAI API 호출
+    Service->>OpenAiClient: getChatCompletion(prompt)
+    activate OpenAiClient
+
+    OpenAiClient->>OpenAI: POST /v1/chat/completions<br/>{model: "gpt-4", messages: [...]}
+    activate OpenAI
+
+    alt API 호출 실패
+        OpenAI-->>OpenAiClient: Error
+        OpenAiClient-->>Service: AiClientException (AI001)
+        Service-->>Controller: AiClientException (AI001)
+        Controller-->>Client: 503 Service Unavailable (AI001)
     end
 
-    Note over Service: 루틴 상태 업데이트
-    Service->>Service: routine.updateCompletionStatus(isCompleted)
+    OpenAI-->>OpenAiClient: AI Response
+    deactivate OpenAI
 
-    Service->>RoutineRepo: save(routine)
-    activate RoutineRepo
-    RoutineRepo->>DB: UPDATE challenge_routines<br/>SET is_complete = ?, updated_at = NOW()<br/>WHERE id = ?
-    DB-->>RoutineRepo: Updated ChallengeRoutine
-    RoutineRepo-->>Service: ChallengeRoutine
-    deactivate RoutineRepo
+    Note over OpenAiClient: 응답 파싱
+    OpenAiClient->>OpenAiClient: parseRoutines(response)
 
-    Note over Service: challenge_statistics 업데이트<br/>(completed_count 증감)
-    Service->>StatisticsRepo: findByChallengeId(challengeId)
-    activate StatisticsRepo
-    StatisticsRepo->>DB: SELECT * FROM challenge_statistics<br/>WHERE challenge_id = ?
-    DB-->>StatisticsRepo: ChallengeStatistics
-    StatisticsRepo-->>Service: ChallengeStatistics
-    deactivate StatisticsRepo
-
-    alt isCompleted = true
-        Service->>Service: statistics.incrementCompletedCount()
-    else isCompleted = false
-        Service->>Service: statistics.decrementCompletedCount()
+    alt 파싱 실패
+        OpenAiClient-->>Service: AiClientException (AI002)
+        Service-->>Controller: AiClientException (AI002)
+        Controller-->>Client: 500 Internal Server Error (AI002)
     end
 
-    Service->>StatisticsRepo: save(statistics)
-    activate StatisticsRepo
-    StatisticsRepo->>DB: UPDATE challenge_statistics<br/>SET completed_count = ?, updated_at = NOW()<br/>WHERE id = ?
-    DB-->>StatisticsRepo: Updated ChallengeStatistics
-    StatisticsRepo-->>Service: ChallengeStatistics
-    deactivate StatisticsRepo
+    OpenAiClient-->>Service: List<String> routines
+    deactivate OpenAiClient
 
-    Service->>Service: toRoutineResponse(routine)
-    Service-->>Controller: RoutineResponse
+    Note over Service: Response 생성<br/>challengeTitle, routines
+
+    Service-->>Controller: AiRecommendationResponseDto
     deactivate Service
 
-    Controller->>Controller: ApiResponse.success(response)
-    Controller-->>Client: 200 OK<br/>{"code":"S200", "message":"루틴 상태가 업데이트되었습니다", "data":{...}}
+    Controller-->>Client: 200 OK (CH007)
     deactivate Controller
+
 ```
 
-## 6. 캘린더 조회
+---
 
-### 기능 설명
-특정 월의 시술 일정과 중요 일정을 캘린더 형식으로 조회합니다.
+# 11. 챌린지 생성
 
-### 주요 기능
-- 월별 시술 일정 표시 (다운타임 기간 포함)
-- 중요 일정 표시 (D-Day 포함)
-- 날짜별 이벤트 그룹핑
+## API 정보
 
-### 처리 흐름
-1. 월 범위 검증 (1-12)
-2. 해당 월의 시작일/종료일 계산
-3. 시술 일정과 중요 일정 병렬 조회
-4. 각 시술의 다운타임 기간 계산 (민감기/주의기/회복기)
-5. 중요 일정까지 남은 일수 계산
-6. 날짜별로 이벤트 그룹핑하여 응답
+- **Method**: POST
+- **Path**: `/api/challenges`
+- **Auth**: Required (X-User-Id Header)
 
-### 다운타임 계산
-- **민감기 (sensitiveDays)**: 시술일 포함 1-2일
-- **주의기 (cautionDays)**: 시술 후 3-5일
-- **회복기 (recoveryDays)**: 전체 다운타임 기간
+## 처리 흐름
 
-### 성능 최적화
-- 시술과 중요 일정을 병렬로 조회
+1. 활성 챌린지 중복 확인
+2. 홈케어 루틴 검증
+3. Challenge 생성
+4. 7일간의 루틴 Batch 생성 (루틴 수 × 7일)
+5. 통계 초기화
 
 ```mermaid
 sequenceDiagram
     actor Client
-    participant Controller as CalendarController
-    participant Facade as CalendarFacade
-    participant ProcedureService as UserProcedureService
-    participant EventService as EventService
-    participant DomainService as DowntimeDomainService
-    participant ProcedureRepo as UserProcedureRepository
-    participant EventRepo as EventRepository
-    participant DB as Database
-
-    Client->>Controller: GET /api/calendar?year=2025&month=1
-    activate Controller
-
-    Note over Controller: @Valid로 파라미터 검증<br/>(year, month 필수, month: 1-12)
-
-    alt month < 1 또는 month > 12
-        Controller-->>Client: 400 Bad Request<br/>{"code":"E001", "message":"월은 1~12 사이여야 합니다"}
-    end
-
-    Controller->>Facade: getCalendar(userId, year, month)
-    activate Facade
-
-    Note over Facade: 해당 월의 시작일/종료일 계산<br/>startDate = 2025-01-01<br/>endDate = 2025-01-31
-    Facade->>Facade: calculateMonthRange(year, month)
-
-    par 시술 일정과 중요 일정 병렬 조회
-        Facade->>ProcedureService: getUserProcedures(userId, startDate, endDate)
-        activate ProcedureService
-
-        ProcedureService->>ProcedureRepo: findByUserIdAndDateRange(userId, startDate, endDate)
-        activate ProcedureRepo
-        ProcedureRepo->>DB: SELECT up.*, p.*<br/>FROM user_procedures up<br/>JOIN procedures p ON up.procedure_id = p.id<br/>WHERE up.user_id = ?<br/>AND up.scheduled_at BETWEEN ? AND ?
-        DB-->>ProcedureRepo: List<UserProcedure> with Procedure
-        ProcedureRepo-->>ProcedureService: List<UserProcedure>
-        deactivate ProcedureRepo
-
-        ProcedureService-->>Facade: List<UserProcedure>
-        deactivate ProcedureService
-    and
-        Facade->>EventService: getEvents(userId, startDate, endDate)
-        activate EventService
-
-        EventService->>EventRepo: findByUserIdAndDateRange(userId, startDate, endDate)
-        activate EventRepo
-        EventRepo->>DB: SELECT * FROM important_events<br/>WHERE user_id = ?<br/>AND scheduled_date BETWEEN ? AND ?
-        DB-->>EventRepo: List<Event>
-        EventRepo-->>EventService: List<Event>
-        deactivate EventRepo
-
-        EventService-->>Facade: List<Event>
-        deactivate EventService
-    end
-
-    Note over Facade: 시술별 다운타임 기간 계산
-
-    loop 각 UserProcedure에 대해
-        Facade->>DomainService: calculateDowntimePeriods(scheduledAt, downtimeDays)
-        activate DomainService
-
-        Note over DomainService: 다운타임 기간 계산 로직<br/>sensitiveDays: 시술일 포함 1-2일<br/>cautionDays: 3-5일<br/>recoveryDays: 전체 다운타임 기간
-
-        DomainService->>DomainService: calculateSensitiveDays()
-        DomainService->>DomainService: calculateCautionDays()
-        DomainService->>DomainService: calculateRecoveryDays()
-
-        DomainService-->>Facade: DowntimePeriods<br/>(sensitiveDays, cautionDays, recoveryDays)
-        deactivate DomainService
-    end
-
-    Note over Facade: 이벤트별 remainingDays 계산
-
-    loop 각 Event에 대해
-        Facade->>Facade: calculateRemainingDays(scheduledDate, today)
-    end
-
-    Note over Facade: 날짜별로 그룹핑<br/>Map<LocalDate, List<CalendarEvent>>
-
-    Facade->>Facade: groupByDate(procedures, events)
-
-    Note over Facade: CalendarResponse 생성<br/>날짜 순으로 정렬
-
-    Facade->>Facade: buildCalendarResponse()
-
-    Facade-->>Controller: CalendarResponse
-    deactivate Facade
-
-    Controller->>Controller: ApiResponse.success(response)
-    Controller-->>Client: 200 OK<br/>{"code":"S200", "message":"성공", "data":{...}}
-    deactivate Controller
-```
-
-## 7. 챌린지 생성
-
-### 기능 설명
-7일간의 스킨케어 루틴 챌린지를 생성합니다.
-
-### 주요 기능
-- 관리 방향(beautyDirection) 선택
-- AI 추천 루틴 또는 커스텀 루틴 설정
-- 7일간의 일일 루틴 자동 생성
-
-### 처리 흐름
-1. 루틴 개수 검증 (1-10개)
-2. 활성 챌린지 중복 확인 (동시에 1개만 가능)
-3. 챌린지 기간 계산 (오늘부터 7일)
-4. Challenge 엔티티 생성 (title은 beautyDirection 기반)
-5. beautyDirection 관계 저장
-6. 루틴 21개 메모리 생성 (루틴 수 × 7일)
-7. Batch Insert로 루틴 일괄 저장
-8. 응답 생성 (type: "AI_RECOMMENDED" 포함)
-
-### 성능 최적화
-- **Batch Insert**: 21개 루틴을 `saveAll()`로 한 번에 저장 (21번 쿼리 → 1번 쿼리)
-
-### ERD 연관
-- `challenges` 테이블에 챌린지 저장
-- `challenge_beauty_directions` 관계 테이블로 관리 방향 저장
-- `challenge_routines` 테이블에 21개 루틴 저장 (3개 × 7일)
-
-### 검증 사항
-- 활성 챌린지 1개만 허용
-- 루틴 개수 1-10개 제한
-- 각 루틴명 100자 이하
-
-```mermaid
-sequenceDiagram
-    actor Client
-    participant Controller as ChallengeController
-    participant Facade as ChallengeFacade
+    participant Controller as ChallengeLifecycleController
+    participant Facade as ChallengeCreationFacade
     participant ChallengeService as ChallengeService
     participant RoutineService as ChallengeRoutineService
-    participant BeautyDirectionRepo as BeautyDirectionRepository
-    participant ChallengeBeautyDirectionRepo as ChallengeBeautyDirectionRepository
-    participant HomecareRoutineRepo as HomecareRoutineRepository
+    participant StatisticsService as ChallengeStatisticsService
     participant ChallengeRepo as ChallengeRepository
+    participant HomecareRepo as HomecareRoutineRepository
     participant RoutineRepo as ChallengeRoutineRepository
     participant StatisticsRepo as ChallengeStatisticsRepository
     participant DB as Database
 
-    Client->>Controller: POST /api/challenges<br/>{homecareRoutineId: 1,<br/>beautyDirection: "전체적으로 밝아보이게",<br/>routineNames: ["진정 토너", "선크림 바르기", "충분한 수분 섭취"]}
+    Client->>Controller: POST /api/challenges
     activate Controller
+    Note over Controller: X-User-Id Header<br/>@Valid (routineNames: 1-10개)
 
-    Note over Controller: @Valid로 DTO 검증<br/>(homecareRoutineId, beautyDirection, routineNames 필수<br/>routineNames: 1~10개, 각 100자 이하)
-
-    alt routineNames가 10개 초과인 경우
-        Controller-->>Client: 400 Bad Request<br/>{"code":"E001", "message":"루틴은 최대 10개까지 가능합니다"}
+    alt routineNames > 10개
+        Controller-->>Client: 400 Bad Request (C001)
     end
 
     Controller->>Facade: createChallenge(userId, request)
     activate Facade
 
-    Note over Facade: @Transactional<br/>챌린지 + 루틴들 일괄 생성
+    Note over Facade: @Transactional
 
     Note over Facade: 활성 챌린지 중복 확인
     Facade->>ChallengeService: hasActiveChallenge(userId)
@@ -703,36 +785,35 @@ sequenceDiagram
     ChallengeService-->>Facade: boolean
     deactivate ChallengeService
 
-    alt 이미 활성 챌린지가 존재
-        Facade-->>Controller: throw ActiveChallengeExistsException
-        Controller-->>Client: 400 Bad Request<br/>{"code":"E001", "message":"이미 진행 중인 챌린지가 있습니다"}
+    alt 활성 챌린지 존재
+        Facade-->>Controller: ChallengeException (CH002)
+        Controller-->>Client: 409 Conflict (CH002)
     end
 
-    Note over Facade: homecare_routines 조회 및 검증
-    Facade->>HomecareRoutineRepo: findById(homecareRoutineId)
-    activate HomecareRoutineRepo
-    HomecareRoutineRepo->>DB: SELECT * FROM homecare_routines<br/>WHERE id = ?
-    DB-->>HomecareRoutineRepo: HomecareRoutine 또는 null
-    HomecareRoutineRepo-->>Facade: Optional<HomecareRoutine>
-    deactivate HomecareRoutineRepo
+    Note over Facade: 홈케어 루틴 검증
+    Facade->>HomecareRepo: findById(homecareRoutineId)
+    activate HomecareRepo
+    HomecareRepo->>DB: SELECT * FROM homecare_routines<br/>WHERE id = ?
+    DB-->>HomecareRepo: HomecareRoutine
+    HomecareRepo-->>Facade: Optional<HomecareRoutine>
+    deactivate HomecareRepo
 
-    alt homecare_routines가 존재하지 않음
-        Facade-->>Controller: throw HomecareRoutineNotFoundException
-        Controller-->>Client: 404 Not Found<br/>{"code":"E404", "message":"홈케어 루틴 타입을 찾을 수 없습니다"}
+    alt 홈케어 루틴 없음
+        Facade-->>Controller: ChallengeException (NOT_FOUND)
+        Controller-->>Client: 404 Not Found
     end
 
-    Note over Facade: 기간 계산<br/>startDate = today<br/>endDate = today + 6일 (7일 챌린지)
-    Facade->>Facade: calculateChallengePeriod()
+    Note over Facade: 챌린지 기간 계산<br/>startDate = today<br/>endDate = today + 6일<br/>totalDays = 7
 
-    Note over Facade: Challenge 엔티티 생성<br/>(title은 beautyDirection 기반 또는 고정값)
-    Facade->>ChallengeService: createChallenge(userId, homecareRoutineId, beautyDirection, startDate, endDate)
+    Note over Facade: Challenge 엔티티 생성
+    Facade->>ChallengeService: createChallenge(userId, request)
     activate ChallengeService
 
-    ChallengeService->>ChallengeService: Challenge.create(<br/>userId, homecareRoutineId, title, startDate, endDate)
+    ChallengeService->>ChallengeService: Challenge.builder()<br/>.userId(userId)<br/>.homecareRoutineId(id)<br/>.title(title)<br/>.startDate(startDate)<br/>.endDate(endDate)<br/>.isActive(true)<br/>.totalDays(7)<br/>.build()
 
     ChallengeService->>ChallengeRepo: save(challenge)
     activate ChallengeRepo
-    ChallengeRepo->>DB: INSERT INTO challenges<br/>(user_id, homecare_routines_id, title, start_date, end_date, is_active, total_days)<br/>VALUES (?, ?, ?, ?, ?, true, 7)
+    ChallengeRepo->>DB: INSERT INTO challenges<br/>(user_id, homecare_routines_id, title,<br/>start_date, end_date, is_active, total_days)
     DB-->>ChallengeRepo: Challenge (with ID)
     ChallengeRepo-->>ChallengeService: Challenge
     deactivate ChallengeRepo
@@ -740,70 +821,755 @@ sequenceDiagram
     ChallengeService-->>Facade: Challenge
     deactivate ChallengeService
 
-    Note over Facade: beautyDirection 저장
-    Facade->>BeautyDirectionRepo: findByContent(beautyDirection)
-    activate BeautyDirectionRepo
-    BeautyDirectionRepo->>DB: SELECT * FROM beauty_directions<br/>WHERE content = ?
-    DB-->>BeautyDirectionRepo: BeautyDirection 또는 null
-    BeautyDirectionRepo-->>Facade: Optional<BeautyDirection>
-    deactivate BeautyDirectionRepo
-
-    alt beautyDirection이 존재하는 경우
-        Note over Facade: challenge_beauty_directions 관계 생성
-        Facade->>ChallengeBeautyDirectionRepo: save(challengeId, directionId)
-        activate ChallengeBeautyDirectionRepo
-        ChallengeBeautyDirectionRepo->>DB: INSERT INTO challenge_beauty_directions<br/>(challenge_id, direction_id)<br/>VALUES (?, ?)
-        DB-->>ChallengeBeautyDirectionRepo: ChallengeBeautyDirection
-        ChallengeBeautyDirectionRepo-->>Facade: ChallengeBeautyDirection
-        deactivate ChallengeBeautyDirectionRepo
-    end
-
-    Note over Facade: 루틴 21개를 메모리에 생성<br/>(3개 루틴 * 7일 = 21개)
-
+    Note over Facade: 루틴 생성 (루틴 수 × 7일)<br/>예: 3개 루틴 → 21개 생성
     Facade->>Facade: routines = []
 
-    loop 각 routineName에 대해
-        loop 7일 (day 0 to 6)
-            Facade->>Facade: scheduledDate = startDate + day
-            Facade->>Facade: routines.add(<br/>ChallengeRoutine.create(challengeId, name, scheduledDate))
+    loop 각 routineName
+        loop 7일 (day 0~6)
+            Facade->>Facade: date = startDate + day<br/>routines.add(<br/>  ChallengeRoutine.builder()<br/>    .challengeId(challengeId)<br/>    .name(routineName)<br/>    .scheduledDate(date)<br/>    .isComplete(false)<br/>    .build())
         end
     end
 
-    Note over Facade: Batch Insert로 성능 최적화
-    Facade->>RoutineService: createRoutinesInBatch(challengeId, routines)
+    Note over Facade: Batch Insert
+    Facade->>RoutineService: createRoutinesInBatch(routines)
     activate RoutineService
 
     RoutineService->>RoutineRepo: saveAll(routines)
     activate RoutineRepo
-    RoutineRepo->>DB: INSERT INTO challenge_routines<br/>(challenge_id, name, scheduled_date, is_complete)<br/>VALUES (?, ?, ?, false), ..., (?, ?, ?, false) -- 21개
-    DB-->>RoutineRepo: List<ChallengeRoutine> (with IDs)
+    RoutineRepo->>DB: INSERT INTO challenge_routines<br/>(challenge_id, name, scheduled_date, is_complete)<br/>VALUES (...), (...), ... -- 21개
+    DB-->>RoutineRepo: List<ChallengeRoutine>
     RoutineRepo-->>RoutineService: List<ChallengeRoutine>
     deactivate RoutineRepo
 
     RoutineService-->>Facade: List<ChallengeRoutine>
     deactivate RoutineService
 
-    Note over Facade: challenge_statistics 초기화<br/>(completed_count=0, total_routine_count=21)
-    Facade->>ChallengeService: initializeChallengeStatistics(challengeId, totalRoutineCount)
-    activate ChallengeService
+    Note over Facade: 통계 초기화
+    Facade->>StatisticsService: initializeStatistics(challengeId, totalCount)
+    activate StatisticsService
 
-    ChallengeService->>StatisticsRepo: save(statistics)
+    StatisticsService->>StatisticsService: ChallengeStatistics.builder()<br/>.challengeId(challengeId)<br/>.completedCount(0)<br/>.totalRoutineCount(21)<br/>.build()
+
+    StatisticsService->>StatisticsRepo: save(statistics)
     activate StatisticsRepo
-    StatisticsRepo->>DB: INSERT INTO challenge_statistics<br/>(challenge_id, completed_count, total_routine_count)<br/>VALUES (?, 0, 21)
-    DB-->>StatisticsRepo: ChallengeStatistics (with ID)
-    StatisticsRepo-->>ChallengeService: ChallengeStatistics
+    StatisticsRepo->>DB: INSERT INTO challenge_statistics<br/>(challenge_id, completed_count, total_routine_count)
+    DB-->>StatisticsRepo: ChallengeStatistics
+    StatisticsRepo-->>StatisticsService: ChallengeStatistics
     deactivate StatisticsRepo
 
-    ChallengeService-->>Facade: ChallengeStatistics
-    deactivate ChallengeService
+    StatisticsService-->>Facade: void
+    deactivate StatisticsService
 
-    Note over Facade: 응답 생성 (재조회 불필요)<br/>각 루틴에 type 추가
-    Facade->>Facade: buildChallengeCreationResponse(<br/>challenge, routineNames, type="AI_RECOMMENDED")
-
-    Facade-->>Controller: ChallengeCreationResponse
+    Note over Facade: Response 생성
+    Facade-->>Controller: ChallengeCreateResponseDto
     deactivate Facade
 
-    Controller->>Controller: ApiResponse.success(response)
-    Controller-->>Client: 201 Created<br/>{"code":"S200", "message":"챌린지가 생성되었습니다", "data":{...}}
+    Controller-->>Client: 200 OK (CH_001)
     deactivate Controller
+
 ```
+
+---
+
+# 12. 활성 챌린지 조회
+
+## API 정보
+
+- **Method**: GET
+- **Path**: `/api/challenges`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 활성 챌린지 조회
+2. 통계 조회 (달성률, 체리 레벨)
+3. 오늘의 루틴 목록 조회
+4. 응원 메시지 생성
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as ChallengeQueryController
+    participant Facade as ChallengeQueryFacade
+    participant ChallengeService as ChallengeService
+    participant StatisticsService as ChallengeStatisticsService
+    participant RoutineService as ChallengeRoutineService
+    participant MessageGenerator as CheeringMessageGenerator
+    participant ChallengeRepo as ChallengeRepository
+    participant StatisticsRepo as ChallengeStatisticsRepository
+    participant RoutineRepo as ChallengeRoutineRepository
+    participant DB as Database
+
+    Client->>Controller: GET /api/challenges
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    Controller->>Facade: getCurrentChallenge(userId)
+    activate Facade
+
+    Facade->>ChallengeService: getActiveChallenge(userId)
+    activate ChallengeService
+
+    ChallengeService->>ChallengeRepo: findByUserIdAndIsActive(userId, true)
+    activate ChallengeRepo
+    ChallengeRepo->>DB: SELECT * FROM challenges<br/>WHERE user_id = ? AND is_active = true<br/>ORDER BY created_at DESC LIMIT 1
+    DB-->>ChallengeRepo: Challenge
+    ChallengeRepo-->>ChallengeService: Optional<Challenge>
+    deactivate ChallengeRepo
+
+    alt 활성 챌린지 없음
+        ChallengeService-->>Facade: null
+        Facade-->>Controller: null
+        Controller-->>Client: 200 OK (null data)
+    end
+
+    ChallengeService-->>Facade: Challenge
+    deactivate ChallengeService
+
+    Note over Facade: 현재 진행 일차 계산<br/>currentDay = DAYS_BETWEEN(startDate, now) + 1
+
+    Facade->>StatisticsService: getStatistics(challengeId)
+    activate StatisticsService
+
+    StatisticsService->>StatisticsRepo: findByChallengeId(challengeId)
+    activate StatisticsRepo
+    StatisticsRepo->>DB: SELECT * FROM challenge_statistics<br/>WHERE challenge_id = ?
+    DB-->>StatisticsRepo: ChallengeStatistics
+    StatisticsRepo-->>StatisticsService: Optional<ChallengeStatistics>
+    deactivate StatisticsRepo
+
+    StatisticsService-->>Facade: ChallengeStatistics
+    deactivate StatisticsService
+
+    Note over Facade: 달성률 계산<br/>progressPercentage = <br/>(completedCount / totalCount) * 100
+
+    Note over Facade: 체리 레벨 계산<br/>cherryLevel = calculateLevel(progressPercentage)<br/>- 0-25%: 레벨 1 "새싹 체리"<br/>- 26-50%: 레벨 2 "꽃핀 체리"<br/>- 51-75%: 레벨 3 "열매 체리"<br/>- 76-100%: 레벨 4 "완숙 체리"
+
+    Note over Facade: 다음 레벨까지 진척도 계산<br/>progressToNextLevel = <br/>(progressPercentage % 25) / 25 * 100
+
+    Facade->>RoutineService: getTodayRoutines(challengeId)
+    activate RoutineService
+
+    RoutineService->>RoutineRepo: findByChallengeIdAndScheduledDate(challengeId, today)
+    activate RoutineRepo
+    RoutineRepo->>DB: SELECT * FROM challenge_routines<br/>WHERE challenge_id = ?<br/>AND scheduled_date = ?<br/>ORDER BY id ASC
+    DB-->>RoutineRepo: List<ChallengeRoutine>
+    RoutineRepo-->>RoutineService: List<ChallengeRoutine>
+    deactivate RoutineRepo
+
+    RoutineService-->>Facade: List<ChallengeRoutine>
+    deactivate RoutineService
+
+    Facade->>MessageGenerator: generate(currentDay)
+    activate MessageGenerator
+    MessageGenerator-->>Facade: String cheeringMessage
+    deactivate MessageGenerator
+
+    Note over Facade: Response 생성
+    Facade-->>Controller: ChallengeDetailResponseDto
+    deactivate Facade
+
+    Controller-->>Client: 200 OK (CH002)
+    deactivate Controller
+
+```
+
+---
+
+# 13. 루틴 완료 토글
+
+## API 정보
+
+- **Method**: PATCH
+- **Path**: `/api/challenges/routines/{routineId}`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 루틴 조회 및 권한 확인
+2. 완료 상태 토글
+3. 통계 업데이트
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as ChallengeRoutineController
+    participant Service as ChallengeRoutineService
+    participant StatisticsService as ChallengeStatisticsService
+    participant RoutineRepo as ChallengeRoutineRepository
+    participant StatisticsRepo as ChallengeStatisticsRepository
+    participant DB as Database
+
+    Client->>Controller: PATCH /api/challenges/routines/{routineId}
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    Controller->>Service: toggleRoutineCompletion(userId, routineId)
+    activate Service
+
+    Note over Service: @Transactional
+
+    Service->>RoutineRepo: findByIdWithChallenge(routineId)
+    activate RoutineRepo
+    RoutineRepo->>DB: SELECT cr.*, c.*<br/>FROM challenge_routines cr<br/>JOIN challenges c ON cr.challenge_id = c.id<br/>WHERE cr.id = ?
+    DB-->>RoutineRepo: ChallengeRoutine with Challenge
+    RoutineRepo-->>Service: Optional<ChallengeRoutine>
+    deactivate RoutineRepo
+
+    alt 루틴 없음
+        Service-->>Controller: ChallengeException (CH004)
+        Controller-->>Client: 404 Not Found (CH004)
+    end
+
+    Note over Service: 권한 검증
+    alt routine.challenge.userId != userId
+        Service-->>Controller: ChallengeException (CH005)
+        Controller-->>Client: 403 Forbidden (CH005)
+    end
+
+    Note over Service: 이전 상태 저장
+    Service->>Service: previousStatus = routine.isComplete
+
+    Note over Service: 상태 토글
+    Service->>Service: routine.toggleCompletion()
+
+    Service->>RoutineRepo: save(routine)
+    activate RoutineRepo
+    RoutineRepo->>DB: UPDATE challenge_routines<br/>SET is_complete = ?, updated_at = NOW()<br/>WHERE id = ?
+    DB-->>RoutineRepo: Updated ChallengeRoutine
+    RoutineRepo-->>Service: ChallengeRoutine
+    deactivate RoutineRepo
+
+    Service->>StatisticsService: updateCompletionCount(challengeId, previousStatus, newStatus)
+    activate StatisticsService
+
+    StatisticsService->>StatisticsRepo: findByChallengeId(challengeId)
+    activate StatisticsRepo
+    StatisticsRepo->>DB: SELECT * FROM challenge_statistics<br/>WHERE challenge_id = ?
+    DB-->>StatisticsRepo: ChallengeStatistics
+    StatisticsRepo-->>StatisticsService: Optional<ChallengeStatistics>
+    deactivate StatisticsRepo
+
+    alt false -> true
+        StatisticsService->>StatisticsService: statistics.incrementCompletedCount()
+    else true -> false
+        StatisticsService->>StatisticsService: statistics.decrementCompletedCount()
+    end
+
+    StatisticsService->>StatisticsRepo: save(statistics)
+    activate StatisticsRepo
+    StatisticsRepo->>DB: UPDATE challenge_statistics<br/>SET completed_count = ?<br/>WHERE id = ?
+    DB-->>StatisticsRepo: Updated Statistics
+    StatisticsRepo-->>StatisticsService: ChallengeStatistics
+    deactivate StatisticsRepo
+
+    StatisticsService-->>Service: void
+    deactivate StatisticsService
+
+    Note over Service: Response 생성
+    Service-->>Controller: RoutineCompletionResponseDto
+    deactivate Service
+
+    Controller-->>Client: 200 OK (CH003)
+    deactivate Controller
+
+```
+
+---
+
+# 14. 루틴 일괄 업데이트
+
+## API 정보
+
+- **Method**: PATCH
+- **Path**: `/api/challenges/routines`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 루틴 Batch 조회 및 검증
+2. 완료 상태 일괄 업데이트
+3. 챌린지별 통계 업데이트
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as ChallengeRoutineController
+    participant Service as ChallengeRoutineService
+    participant StatisticsService as ChallengeStatisticsService
+    participant RoutineRepo as ChallengeRoutineRepository
+    participant StatisticsRepo as ChallengeStatisticsRepository
+    participant DB as Database
+
+    Client->>Controller: PATCH /api/challenges/routines
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    alt routines 개수 > 20
+        Controller-->>Client: 400 Bad Request (C001)
+    end
+
+    Controller->>Service: batchUpdateRoutines(userId, request)
+    activate Service
+
+    Note over Service: @Transactional
+
+    Note over Service: routineIds 추출
+    Service->>Service: routineIds = <br/>request.routines.map(r -> r.routineId)
+
+    Note over Service: 중복 검증
+    alt 중복된 routineId 존재
+        Service-->>Controller: ChallengeException (CH009)
+        Controller-->>Client: 400 Bad Request (CH009)
+    end
+
+    Note over Service: Batch 조회
+    Service->>RoutineRepo: findAllByIdWithChallenge(routineIds)
+    activate RoutineRepo
+    RoutineRepo->>DB: SELECT cr.*, c.*<br/>FROM challenge_routines cr<br/>JOIN challenges c ON cr.challenge_id = c.id<br/>WHERE cr.id IN (?, ?, ...)
+    DB-->>RoutineRepo: List<ChallengeRoutine>
+    RoutineRepo-->>Service: List<ChallengeRoutine>
+    deactivate RoutineRepo
+
+    alt 루틴 없음
+        Service-->>Controller: ChallengeException (CH004)
+        Controller-->>Client: 404 Not Found (CH004)
+    end
+
+    Note over Service: 권한 검증
+    loop 각 routine
+        alt routine.challenge.userId != userId
+            Service-->>Controller: ChallengeException (CH005)
+            Controller-->>Client: 403 Forbidden (CH005)
+        end
+    end
+
+    Note over Service: 모두 같은 챌린지인지 확인
+    alt 서로 다른 챌린지
+        Service-->>Controller: ChallengeException (CH008)
+        Controller-->>Client: 400 Bad Request (CH008)
+    end
+
+    Note over Service: 챌린지별 완료 카운트 변화 계산
+    Service->>Service: Map<Long, Integer> deltas = <br/>calculateCompletionDeltas(updates)
+
+    loop 각 update
+        Service->>Service: routine.updateCompletionStatus(isComplete)
+    end
+
+    Service->>RoutineRepo: saveAll(routines)
+    activate RoutineRepo
+    RoutineRepo->>DB: UPDATE challenge_routines<br/>SET is_complete = ?, updated_at = NOW()<br/>WHERE id IN (?, ?, ...)
+    DB-->>RoutineRepo: Updated Routines
+    RoutineRepo-->>Service: List<ChallengeRoutine>
+    deactivate RoutineRepo
+
+    loop 각 (challengeId, delta)
+        Service->>StatisticsService: updateCompletionCount(challengeId, delta)
+        activate StatisticsService
+
+        StatisticsService->>StatisticsRepo: findByChallengeId(challengeId)
+        activate StatisticsRepo
+        StatisticsRepo->>DB: SELECT * FROM challenge_statistics<br/>WHERE challenge_id = ?
+        DB-->>StatisticsRepo: ChallengeStatistics
+        StatisticsRepo-->>StatisticsService: Optional<ChallengeStatistics>
+        deactivate StatisticsRepo
+
+        alt delta > 0
+            StatisticsService->>StatisticsService: statistics.incrementCompletedCount(delta)
+        else delta < 0
+            StatisticsService->>StatisticsService: statistics.decrementCompletedCount(-delta)
+        end
+
+        StatisticsService->>StatisticsRepo: save(statistics)
+        activate StatisticsRepo
+        StatisticsRepo->>DB: UPDATE challenge_statistics<br/>SET completed_count = completed_count + ?<br/>WHERE id = ?
+        DB-->>StatisticsRepo: Updated Statistics
+        StatisticsRepo-->>StatisticsService: ChallengeStatistics
+        deactivate StatisticsRepo
+
+        StatisticsService-->>Service: void
+        deactivate StatisticsService
+    end
+
+    Note over Service: Response 생성
+    Service-->>Controller: RoutineBatchUpdateResponseDto
+    deactivate Service
+
+    Controller-->>Client: 200 OK (CH005)
+    deactivate Controller
+
+```
+
+## 에러 코드
+
+- **C001**: 입력값이 올바르지 않습니다
+- **U001**: 사용자를 찾을 수 없습니다
+- **CH001**: 유효하지 않은 홈케어 루틴 ID (1-6)
+- **CH002**: 이미 진행 중인 챌린지가 있습니다
+- **CH003**: 챌린지를 찾을 수 없습니다
+- **CH004**: 루틴을 찾을 수 없습니다
+- **CH005**: 해당 루틴에 대한 권한이 없습니다
+- **CH007**: 챌린지 기간 외의 루틴은 수정할 수 없습니다
+- **CH008**: 서로 다른 챌린지의 루틴은 함께 업데이트할 수 없습니다
+- **CH009**: 중복된 루틴 ID가 포함되어 있습니다
+- **AI001**: AI 서비스를 일시적으로 사용할 수 없습니다
+- **AI002**: AI 응답 파싱에 실패했습니다
+- **AI004**: AI 요청이 잘못되었습니다
+
+# 15. 커스텀 루틴 추가
+
+## API 정보
+
+- **Method**: POST
+- **Path**: `/api/challenges/routines`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 활성 챌린지 조회
+2. 남은 일수 계산
+3. 오늘부터 종료일까지 루틴 생성
+4. 통계 업데이트
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as ChallengeRoutineController
+    participant Facade as ChallengeCustomRoutineFacade
+    participant ChallengeService as ChallengeService
+    participant RoutineService as ChallengeRoutineService
+    participant StatisticsService as ChallengeStatisticsService
+    participant ChallengeRepo as ChallengeRepository
+    participant RoutineRepo as ChallengeRoutineRepository
+    participant StatisticsRepo as ChallengeStatisticsRepository
+    participant DB as Database
+
+    Client->>Controller: POST /api/challenges/routines
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    Controller->>Facade: addCustomRoutine(userId, request)
+    activate Facade
+
+    Note over Facade: @Transactional
+
+    Facade->>ChallengeService: getActiveChallenge(userId)
+    activate ChallengeService
+
+    ChallengeService->>ChallengeRepo: findByUserIdAndIsActive(userId, true)
+    activate ChallengeRepo
+    ChallengeRepo->>DB: SELECT * FROM challenges<br/>WHERE user_id = ? AND is_active = true
+    DB-->>ChallengeRepo: Challenge
+    ChallengeRepo-->>ChallengeService: Optional<Challenge>
+    deactivate ChallengeRepo
+
+    alt 활성 챌린지 없음
+        ChallengeService-->>Facade: ChallengeException (CH003)
+        Facade-->>Controller: ChallengeException (CH003)
+        Controller-->>Client: 404 Not Found (CH003)
+    end
+
+    ChallengeService-->>Facade: Challenge
+    deactivate ChallengeService
+
+    alt Challenge가 비활성
+        Facade-->>Controller: ChallengeException (CH010)
+        Controller-->>Client: 400 Bad Request (CH010)
+    end
+
+    Note over Facade: 남은 일수 계산<br/>today = LocalDate.now()<br/>remainingDays = <br/>DAYS_BETWEEN(today, endDate) + 1
+
+    alt remainingDays <= 0
+        Facade-->>Controller: ChallengeException (ENDED)
+        Controller-->>Client: 400 Bad Request
+    end
+
+    Note over Facade: 루틴 생성 (오늘~종료일)
+    Facade->>Facade: routines = []
+
+    loop remainingDays번
+        Facade->>Facade: date = today.plusDays(offset)<br/>routines.add(<br/>  ChallengeRoutine.builder()<br/>    .challengeId(challengeId)<br/>    .name(routineName)<br/>    .scheduledDate(date)<br/>    .isComplete(false)<br/>    .build())
+    end
+
+    Note over Facade: Batch Insert
+    Facade->>RoutineService: createRoutinesInBatch(routines)
+    activate RoutineService
+
+    RoutineService->>RoutineRepo: saveAll(routines)
+    activate RoutineRepo
+    RoutineRepo->>DB: INSERT INTO challenge_routines<br/>(challenge_id, name, scheduled_date, is_complete)<br/>VALUES (...), (...), ...
+    DB-->>RoutineRepo: List<ChallengeRoutine>
+    RoutineRepo-->>RoutineService: List<ChallengeRoutine>
+    deactivate RoutineRepo
+
+    RoutineService-->>Facade: List<ChallengeRoutine>
+    deactivate RoutineService
+
+    Note over Facade: 통계 업데이트
+    Facade->>StatisticsService: incrementTotalRoutineCount(challengeId, addedCount)
+    activate StatisticsService
+
+    StatisticsService->>StatisticsRepo: findByChallengeId(challengeId)
+    activate StatisticsRepo
+    StatisticsRepo->>DB: SELECT * FROM challenge_statistics<br/>WHERE challenge_id = ?
+    DB-->>StatisticsRepo: ChallengeStatistics
+    StatisticsRepo-->>StatisticsService: Optional<ChallengeStatistics>
+    deactivate StatisticsRepo
+
+    StatisticsService->>StatisticsService: statistics.incrementTotalRoutineCount(addedCount)
+
+    StatisticsService->>StatisticsRepo: save(statistics)
+    activate StatisticsRepo
+    StatisticsRepo->>DB: UPDATE challenge_statistics<br/>SET total_routine_count = total_routine_count + ?<br/>WHERE id = ?
+    DB-->>StatisticsRepo: Updated Statistics
+    StatisticsRepo-->>StatisticsService: ChallengeStatistics
+    deactivate StatisticsRepo
+
+    StatisticsService-->>Facade: void
+    deactivate StatisticsService
+
+    Note over Facade: Response 생성<br/>challengeId, routineName,<br/>addedCount, routines, totalRoutineCount
+
+    Facade-->>Controller: CustomRoutineAddResponseDto
+    deactivate Facade
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+## 비즈니스 로직
+
+```
+남은 일수 계산:
+- 오늘 날짜 포함
+- 챌린지 종료일까지
+
+예시:
+챌린지 기간: 2026-01-10 ~ 2026-01-16 (7일)
+오늘: 2026-01-13 (4일차)
+remainingDays = 4일 (1/13, 1/14, 1/15, 1/16)
+생성 루틴: 4개
+```
+
+## 에러 코드
+
+- **C001**: 입력값이 올바르지 않습니다
+- **U001**: 사용자를 찾을 수 없습니다
+- **CH003**: 챌린지를 찾을 수 없습니다
+- **CH010**: 비활성 챌린지에는 루틴을 추가할 수 없습니다
+
+# 16. 사용자 조회
+
+## API 정보
+
+- **Method**: GET
+- **Path**: `/api/users`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 사용자 정보 조회
+2. 가입 경과일 계산
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as UserController
+    participant Service as UserService
+    participant UserRepo as UserRepository
+    participant DB as Database
+
+    Client->>Controller: GET /api/users
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    Controller->>Service: getUser(userId)
+    activate Service
+
+    Service->>UserRepo: findById(userId)
+    activate UserRepo
+    UserRepo->>DB: SELECT * FROM users WHERE id = ?
+    DB-->>UserRepo: User
+    UserRepo-->>Service: Optional<User>
+    deactivate UserRepo
+
+    alt User 없음
+        Service-->>Controller: UserException (U001)
+        Controller-->>Client: 404 Not Found (U001)
+    end
+
+    Note over Service: 가입 경과일 계산<br/>daysSinceSignup = <br/>DAYS_BETWEEN(createdAt, now)
+
+    Note over Service: Response 생성<br/>name, daysSinceSignup
+
+    Service-->>Controller: UserResponseDto
+    deactivate Service
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+---
+
+# 17. 사용자 정보 수정
+
+## API 정보
+
+- **Method**: PATCH
+- **Path**: `/api/users`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 사용자 조회
+2. 이름, 나이 선택적 수정
+3. 낙관적 락으로 동시성 제어
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as UserController
+    participant Service as UserService
+    participant UserRepo as UserRepository
+    participant DB as Database
+
+    Client->>Controller: PATCH /api/users
+    activate Controller
+    Note over Controller: X-User-Id Header<br/>@Valid (name max=50, age: 1-150)
+
+    Controller->>Service: updateUser(userId, request)
+    activate Service
+
+    Note over Service: @Transactional
+
+    Service->>UserRepo: findById(userId)
+    activate UserRepo
+    UserRepo->>DB: SELECT * FROM users<br/>WHERE id = ?
+    DB-->>UserRepo: User
+    UserRepo-->>Service: Optional<User>
+    deactivate UserRepo
+
+    alt User 없음
+        Service-->>Controller: UserException (U001)
+        Controller-->>Client: 404 Not Found (U001)
+    end
+
+    Note over Service: 필드 선택적 업데이트
+    alt name 제공됨
+        Service->>Service: user.updateName(name)
+    end
+
+    alt age 제공됨
+        alt age < 1 || age > 150
+            Service-->>Controller: UserException (U003)
+            Controller-->>Client: 400 Bad Request (U003)
+        end
+        Service->>Service: user.updateAge(age)
+    end
+
+    Service->>UserRepo: save(user)
+    activate UserRepo
+    UserRepo->>DB: UPDATE users<br/>SET name = ?, age = ?, <br/>    version = version + 1,<br/>    updated_at = NOW()<br/>WHERE id = ? AND version = ?
+
+    alt 낙관적 락 충돌
+        DB-->>UserRepo: OptimisticLockException
+        UserRepo-->>Service: OptimisticLockException
+        Service-->>Controller: ConcurrentException (C003)
+        Controller-->>Client: 409 Conflict (C003)
+    end
+
+    DB-->>UserRepo: Updated User
+    UserRepo-->>Service: User
+    deactivate UserRepo
+
+    Note over Service: Response 생성<br/>id, name, age, createdAt, updatedAt
+
+    Service-->>Controller: UserUpdateResponseDto
+    deactivate Service
+
+    Controller-->>Client: 200 OK (S200)
+    deactivate Controller
+
+```
+
+---
+
+# 18. 사용자 삭제
+
+## API 정보
+
+- **Method**: DELETE
+- **Path**: `/api/users`
+- **Auth**: Required (X-User-Id Header)
+
+## 처리 흐름
+
+1. 사용자 존재 확인
+2. 연관 데이터 삭제 (CASCADE)
+3. 사용자 삭제
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant Controller as UserController
+    participant Service as UserService
+    participant UserRepo as UserRepository
+    participant DB as Database
+
+    Client->>Controller: DELETE /api/users
+    activate Controller
+    Note over Controller: X-User-Id Header
+
+    Controller->>Service: deleteUser(userId)
+    activate Service
+
+    Note over Service: @Transactional
+
+    Service->>UserRepo: findById(userId)
+    activate UserRepo
+    UserRepo->>DB: SELECT * FROM users WHERE id = ?
+    DB-->>UserRepo: User
+    UserRepo-->>Service: Optional<User>
+    deactivate UserRepo
+
+    alt User 없음
+        Service-->>Controller: UserException (U001)
+        Controller-->>Client: 404 Not Found (U001)
+    end
+
+    Note over Service: 연관 데이터 CASCADE 삭제<br/>- challenges<br/>- challenge_routines<br/>- challenge_statistics<br/>- user_procedures
+
+    Service->>UserRepo: delete(user)
+    activate UserRepo
+    UserRepo->>DB: DELETE FROM users WHERE id = ?<br/>(CASCADE로 연관 데이터 자동 삭제)
+    DB-->>UserRepo: void
+    UserRepo-->>Service: void
+    deactivate UserRepo
+
+    Service-->>Controller: void
+    deactivate Service
+
+    Controller-->>Client: 200 OK (S200, data: null)
+    deactivate Controller
+
+```
+
+## 에러 코드
+
+- **C001**: 입력값이 올바르지 않습니다
+- **C003**: 다른 사용자가 동시에 수정했습니다. 다시 시도해주세요
+- **U001**: 사용자를 찾을 수 없습니다
+- **U002**: 유효하지 않은 사용자 이름입니다
+- **U003**: 유효하지 않은 나이입니다 (1-150세)
+
+## 주의사항
+
+- 사용자 삭제는 되돌릴 수 없습니다
+- CASCADE로 연관 데이터가 모두 삭제됩니다:
+    - 챌린지 (challenges)
+    - 루틴 (challenge_routines)
+    - 통계 (challenge_statistics)
+    - 시술 일정 (user_procedures)
