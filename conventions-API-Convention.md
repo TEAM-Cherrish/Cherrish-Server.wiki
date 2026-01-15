@@ -77,8 +77,11 @@ public CommonApiResponse<UserResponseDto> getUser(@PathVariable Long id) {
 GlobalExceptionHandler
     ├── BaseException (커스텀 비즈니스 예외)
     ├── MethodArgumentNotValidException (@Valid 검증 실패)
-    ├── IllegalArgumentException (도메인 검증 실패)
+    ├── ConstraintViolationException, HandlerMethodValidationException (메서드 파라미터 검증 실패 처리)
+    ├── MissingRequestHeaderException (필수 요청 헤더 누락 처리)
+    ├── IllegalArgumentException (입력 값 검증 실패 처리)
     ├── HttpMessageNotReadableException (JSON 파싱 실패)
+    ├── ObjectOptimisticLockingFailureException (낙관적 락 충돌 처리)
     └── Exception (그 외 모든 예외)
 ```
 
@@ -141,11 +144,12 @@ public class UserService {
 
 **코드 네이밍 규칙**
 
-- `E###`: 공통 에러 코드
-- `U###`: User 관련
-- `R###`: 리뷰 관련
-- `C###`: 카테고리 관련
-- `B###`: Book 관련
+- C###: 공통 에러 코드 (Common)
+- U###: User 도메인
+- UP###: UserProcedure 도메인
+- P###: Procedure 도메인
+- CH###: Challenge 도메인
+- AI###: AI 도메인
 - 각 도메인별로 001부터 099까지 할당
 
 ### 에러 응답 형식
@@ -177,8 +181,8 @@ public class UserService {
 
 ### Swagger 접속
 
-- 개발 환경: `http://localhost:8080/swagger-ui.html`
-- 배포 환경: `${SWAGGER_BASE_URL}/swagger-ui.html`
+- 개발 환경: `http://localhost:8080/swagger-ui/index.html`
+- 배포 환경: `${SWAGGER_BASE_URL}/swagger-ui/index.html`
 
 ### Controller에 Swagger 어노테이션 추가
 
