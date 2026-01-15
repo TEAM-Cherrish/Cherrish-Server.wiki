@@ -60,11 +60,8 @@ public CommonApiResponse<UserResponseDto> getUser(@PathVariable Long id) {
 
 **코드 네이밍 규칙**
 
-- `S###`: 공통 성공 코드
-- `U###`: User 관련
-- `R###`: 리뷰 관련
-- `C###`: 카테고리 관련
-- `B###`: Book 관련
+- S###: 공통 성공 코드
+- CH###: Challenge 성공 코드
 - 각 도메인별로 001부터 099까지 할당
 
 ## 2. 예외 처리 컨벤션
