@@ -4,7 +4,7 @@
 
 ## V1
 
-<img src="images/image.png" alt="온보딩 V1" width="66%">
+<img src="images/onboarding-v1.png" alt="Onboarding V1" width="66%">
 
 - 기본 정보 입력
     - 이름
@@ -14,7 +14,7 @@
 
 ## 최종
 
-<img src="images/image 1.png" alt="온보딩 최종" width="33%">
+<img src="images/onboarding-final.png" alt="Onboarding final" width="33%">
 
 ### 변경사항
 
@@ -26,7 +26,7 @@
 
 ## V1
 
-<img src="images/d10c2997-0cf1-47fa-baf7-4166119919c5.png" alt="홈 V1" width="33%">
+<img src="images/home-v1.png" alt="Home V1" width="33%">
 
 - 헤더
     - 오늘 날짜
@@ -41,7 +41,7 @@
 
 ## V2
 
-<img src="images/6833f4c5-2665-49d9-9bd3-4e26fee5c3d0.png" alt="홈 V2" width="33%">
+<img src="images/home-v2.png" alt="Home V2" width="33%">
 
 - 헤더
     - 오늘 날짜
@@ -58,7 +58,7 @@
 
 ## 최종
 
-<img src="images/image 8.png" alt="홈 최종">
+<img src="images/home-final.png" alt="Home final">
 
 - **챌린지**
     - V1: 루틴명, 달성 여부, 주/일간 달성률
@@ -89,7 +89,7 @@
 
 ## V1
 
-<img src="images/image 9.png" alt="시술 추가 플로우 V1" width="33%">
+<img src="images/procedure-add-flow-v1.png" alt="Procedure add flow V1" width="33%">
 
 **시술 추가 플로우**
 
@@ -97,9 +97,7 @@
 
 ## V1.1
 
-<img src="images/스크린샷_2026-01-14_오후_9.33.57.png" alt="시술 추가 플로우1 V1.1" width="33%">
-<img src="images/스크린샷_2026-01-14_오후_9.34.06.png" alt="시술 추가 플로우2 V1.1" width="33%">
-<img src="images/스크린샷_2026-01-14_오후_9.34.25.png" alt="시술 추가 플로우3 V1.1" width="33%">
+<img src="images/procedure-add-flow-v1-1-step-1.png" alt="Procedure add flow V1.1 - step 1" width="25%" align="top"><img src="images/procedure-add-flow-v1-1-step-2.png" alt="Procedure add flow V1.1 - step 2" width="25%" align="top"><img src="images/procedure-add-flow-v1-1-step-3.png" alt="Procedure add flow V1.1 - step 3" width="50%" align="top">
 
 **시술 추가 플로우**
 
@@ -107,21 +105,14 @@
 
 ## 최종
 
-<img src="images/스크린샷_2026-01-14_오후_8.16.23.png" alt="생각해둔 시술 없는 경우 - 피부고민 선택" width="33%">
+* 생각해둔 시술 없는 경우: 피부고민 선택
+* 생각해둔 시술 있는 경우: 시술명 검색
 
-* 생각해둔 시술 없는 경우 - 피부고민 선택
+<img src="images/procedure-add-no-preselected-skin-concern.png" alt="No preselected procedure - skin concern selection" width="52%" align="top"><img src="images/procedure-list-skin-concerns.png" alt="Procedure list for skin concerns" width="24%" align="top"><img src="images/procedure-add-preselected-search.png" alt="Preselected procedure - search by name" width="24%" align="top">
 
-<img src="images/c38ccaae-0287-4cb9-899f-d036490dc84c.png" alt="피부고민 관련 시술 리스트" width="33%">
+* 사용자 개별 다운타임 설정
 
-피부고민 관련 시술 리스트
-
-<img src="images/cf660f18-e3f3-41ee-a8bf-999fa0a2b720.png" alt="생각해둔 시술 있는 경우 - 시술명 검색" width="33%">
-
-* 생각해둔 시술 있는 경우 - 시술명 검색
-
-<img src="images/스크린샷_2026-01-14_오후_8.20.34.png" alt="사용자 개별 다운타임 설정" width="33%">
-
-사용자 개별 다운타임 설정
+<img src="images/custom-downtime-settings.png" alt="Custom downtime settings">
 
 **시술 추가 플로우**
 
@@ -153,7 +144,7 @@
 
 ## V1
 
-<img src="images/56e0977a-0a89-40b4-a79d-d3515a84dbc3.png" alt="캘린더 뷰 V1" width="33%">
+<img src="images/calendar-view-v1.png" alt="Calendar view V1" width="33%">
 
 - **캘린더 뷰**
     - 월/일별 캘린더
@@ -165,7 +156,7 @@
 
 ## 최종
 
-<img src="images/스크린샷_2026-01-14_오후_6.10.11.png" alt="캘린더 뷰 최종" width="33%">
+<img src="images/calendar-view-final.png" alt="Calendar view final" width="66%">
 
 - **날짜별 사용자 시술 정렬 기준 변경**
     - 기존: 시술 시간(`scheduledAt`) 오름차순
@@ -212,9 +203,7 @@ Step 4: 챌린지 생성 완료
 
 ### **상세 요구사항**
 
-<img src="images/image 2.png" alt="챌린지1 V1" width="33%">
-<img src="images/image 3.png" alt="챌린지2 V1" width="33%">
-<img src="images/047e92ef-7c2c-4890-a481-08be8ac5aa05.png" alt="챌린지3 V1" width="33%">
+<img src="images/challenge-v1-screen-1.png" alt="Challenge V1 - screen 1" width="32%" align="top"><img src="images/challenge-v1-screen-2.png" alt="Challenge V1 - screen 2" width="34%" align="top"><img src="images/challenge-v1-screen-3.png" alt="Challenge V1 - screen 3" width="34%" align="top">
 
 - **루틴 카테고리 조회 API**
     - 지정된 카테고리(총 6개 반환)
@@ -244,7 +233,7 @@ Step 4: 챌린지 생성 완료
 
 ## V2
 
-<img src="images/image 4.png" alt="챌린지 V2" width="33%">
+<img src="images/challenge-v2.png" alt="Challenge V2" width="33%">
 
 ### **변경사항**
 
@@ -266,9 +255,7 @@ Step 4: 챌린지 생성 완료
 
 ## 최종
 
-<img src="images/image 5.png" alt="챌린지1 최종" width="33%">
-<img src="images/image 6.png" alt="챌린지2 최종" width="33%">
-<img src="images/image 7.png" alt="챌린지3 최종" width="33%">
+<img src="images/challenge-final-screen-1.png" alt="Challenge final - screen 1" width="34%" align="top"><img src="images/challenge-final-screen-2.png" alt="Challenge final - screen 2" width="34%" align="top"><img src="images/challenge-final-screen-3.png" alt="Challenge final - screen 3" width="32%" align="top">
 
 ### **변경사항**
 
@@ -289,7 +276,7 @@ Step 4: 챌린지 생성 완료
 
 ## V1
 
-<img src="images/0dcc2b45-fba5-4212-ab64-9089ad4858cc.png" alt="마이 V1" width="33%">
+<img src="images/my-page-v1.png" alt="My page V1" width="33%">
 
 - 마이 탭 기능
     - 유저 기본 정보
@@ -306,10 +293,10 @@ Step 4: 챌린지 생성 완료
 
 ## 최종
 
-<img src="images/스크린샷_2026-01-14_오후_9.04.05.png" alt="마이 최종" width="33%">
+<img src="images/my-page-final.png" alt="My page final" width="33%">
 
 - 마이 탭 MVP에 다시 추가
-    - `GET /api/users`
-        - Response
-            - 사용자 이름(`name`)
-            - 회원가입 경과일(`daysSinceSignup`)
+- `GET /api/users`
+    - Response
+        - 사용자 이름(`name`)
+        - 회원가입 경과일(`daysSinceSignup`)
