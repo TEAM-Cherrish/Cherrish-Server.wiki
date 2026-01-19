@@ -352,7 +352,7 @@ sequenceDiagram
 
     Note over Service: 다운타임 기간 계산<br/><br/>downtimeDays를 3으로 나눔<br/>몫 = period, 나머지 = remainder<br/><br/>sensitiveDays = period + (remainder >= 1 ? 1 : 0)<br/>cautionDays = period + (remainder >= 2 ? 1 : 0)<br/>recoveryDays = period<br/><br/>예: 7일 = 7÷3 = 2...1<br/>- 민감기: 3일 (2+1)<br/>- 주의기: 2일<br/>- 회복기: 2일
 
-    Note over Service: Response 생성<br/>sensitiveDays: [날짜 배열]<br/>cautionDays: [날짜 배열]<br/>recoveryDays: [날짜 배열]
+    Note over Service: Response 생성<br/>downtimeDays: 다운타임(일)<br/>recoveryTargetDate: 회복 목표일<br/>sensitiveDays: [날짜 배열]<br/>cautionDays: [날짜 배열]<br/>recoveryDays: [날짜 배열]
 
     Service-->>Controller: ProcedureDowntimeResponseDto
     deactivate Service
@@ -519,18 +519,32 @@ sequenceDiagram
     actor Client
     participant Controller as UserProcedureController
     participant Service as UserProcedureService
+    participant UserRepo as UserRepository
     participant ProcedureRepo as ProcedureRepository
     participant UserProcedureRepo as UserProcedureRepository
     participant DB as Database
 
     Client->>Controller: POST /api/user-procedures
     activate Controller
-    Note over Controller: X-User-Id Header
+    Note over Controller: X-User-Id Header (userId)
 
     Controller->>Service: createUserProcedures(userId, request)
     activate Service
 
     Note over Service: @Transactional
+
+    Note over Service: 사용자 조회
+    Service->>UserRepo: findById(userId)
+    activate UserRepo
+    UserRepo->>DB: SELECT * FROM users<br/>WHERE id = ?
+    DB-->>UserRepo: User
+    UserRepo-->>Service: Optional<User>
+    deactivate UserRepo
+
+    alt User 없음
+        Service-->>Controller: UserException (U001)
+        Controller-->>Client: 404 Not Found (U001)
+    end
 
     Note over Service: procedureIds 추출
     Service->>Service: procedureIds = <br/>request.procedures.map(p -> p.procedureId)
@@ -553,7 +567,7 @@ sequenceDiagram
     Service->>Service: procedureMap = toMap(procedures)
 
     Note over Service: UserProcedure 엔티티 생성
-    loop 각 procedure request
+    loop 각 procedure request item
         Service->>Service: procedure = procedureMap.get(procedureId)
 
         Note over Service: 다운타임 범위 검증
@@ -562,26 +576,25 @@ sequenceDiagram
             Controller-->>Client: 400 Bad Request (P002)
         end
 
-        Service->>Service: userProcedures.add(<br/>UserProcedure.builder()<br/>.userId(userId)<br/>.procedureId(procedureId)<br/>.scheduledAt(scheduledAt)<br/>.downtimeDays(downtimeDays)<br/>.build())
+        Service->>Service: userProcedures.add(<br/>UserProcedure.builder()<br/>.user(user)<br/>.procedure(procedure)<br/>.scheduledAt(request.scheduledAt)<br/>.downtimeDays(item.downtimeDays)<br/>.recoveryTargetDate(request.recoveryTargetDate)<br/>.build())
     end
 
     Note over Service: Batch Insert
     Service->>UserProcedureRepo: saveAll(userProcedures)
     activate UserProcedureRepo
-    UserProcedureRepo->>DB: INSERT INTO user_procedures<br/>(user_id, procedure_id, scheduled_at, downtime_days)<br/>VALUES (?, ?, ?, ?), (?, ?, ?, ?), ...
+    UserProcedureRepo->>DB: INSERT INTO user_procedures<br/>(user_id, procedure_id, scheduled_at, downtime_days, recovery_target_date)<br/>VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?), ...
     DB-->>UserProcedureRepo: List<UserProcedure>
     UserProcedureRepo-->>Service: List<UserProcedure>
     deactivate UserProcedureRepo
 
     Note over Service: Response 생성
-    Service->>Service: toResponses(userProcedures, procedureMap)
+    Service->>Service: toResponses(userProcedures)
 
     Service-->>Controller: UserProcedureCreateResponseDto
     deactivate Service
 
     Controller-->>Client: 200 OK (S200)
     deactivate Controller
-
 ```
 
 ## 에러 코드
