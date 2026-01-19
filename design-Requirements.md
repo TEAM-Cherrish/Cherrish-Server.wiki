@@ -141,6 +141,8 @@
     - 확장성을 위해 일정 타입은 `PROCEDURE`(시술) enum 설계 유지
 - **시술 예약 시간 저장 제외**
     - 확장성을 위해 날짜와 시간을 함께 `LocalDateTime` 타입으로 저장
+- **목표 회복일 저장 추가**
+    - 목표 회복일(`recoveryTargetDate`) `LocalDate` 타입으로 저장
 
 ## V1
 
@@ -155,12 +157,12 @@
     - 시술명, 시술 날짜 및 시간, 다운타임 정보
 
 ## 최종
-
-<img src="images/calendar-view-final.png" alt="Calendar view final" width="66%">
+<img src="https://github.com/user-attachments/assets/ce3b03c6-b2fe-492b-aca7-456e4734e9f7" alt="Calendar view final" width="66%">
 
 - **날짜별 사용자 시술 정렬 기준 변경**
     - 기존: 시술 시간(`scheduledAt`) 오름차순
     - 변경: **등록 시간(`createdAt`)** 내림차순
+- **시술 다운타임 상세 조회 시 목표 회복일(`recoveryTargetDate`) 응답 추가**
 - **API 분리**
     - 기존: 일자별 시술 조회 시 시술 정보 + 다운타임 상세를 한 번에 반환
     - 변경: **두 개의 API로 분리**
@@ -170,7 +172,7 @@
             - 다운타임 기간(민감기/주의기/회복기) 제외
         - `GET /api/calendar/events/{id}/downtime`: 다운타임 상세 정보 반환
             - DTO: `ProcedureEventDowntimeResponseDto`: 다운타임 상세 조회용
-            - 필드: `userProcedureId`, `scheduledAt`, `downtimeDays`, `sensitiveDays`, `cautionDays`, `recoveryDays`
+            - 필드: `userProcedureId`, `scheduledAt`, `downtimeDays`, `sensitiveDays`, `cautionDays`, `recoveryDays`, `recoveryTargetDate`
     - 변경 이유: 클라이언트 팀에서 데이터를 따로 받는 것이 더 편하다는 요청 반영
 
 
