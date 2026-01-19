@@ -7,8 +7,7 @@
 ---
 
 ## ERD Diagram
-<img width="642" height="599" alt="스크린샷 2026-01-15 오후 4 46 39" src="https://github.com/user-attachments/assets/9aef0ef9-05d2-4964-9cb2-be1dfaf19a54" />
-
+<img width="800" alt="스크린샷 2026-01-20 오전 12 19 07" src="https://github.com/user-attachments/assets/baaed418-62d9-4ede-8f35-48250204d3e7" />
 
 
 ---
@@ -69,6 +68,7 @@ DBDiagram.io 형식으로 작성되었으며, Core 도메인, Challenge 도메�
     procedure_id bigint [not null, ref: > procedures.id]
     scheduled_at datetime [not null]
     downtime_days int [not null]
+    recovery_target_date date
     created_at datetime [not null]
     updated_at datetime
 
