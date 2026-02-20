@@ -5,7 +5,9 @@
 
 - [1. Git Commit 컨벤션](#1-git-commit-컨벤션)
 - [2. Git Branch 컨벤션](#2-git-branch-컨벤션)
-- [3. Issue 잘 만들기](#3-issue-잘-만들기)
+- [3. Issue 컨벤션](#3-issue-컨벤션)
+- [4. PR 컨벤션](#3-PR-컨벤션)
+
 
 ## 1. Git Commit 컨벤션
 
@@ -48,12 +50,41 @@ develop(개발 단계 코드)
 15-feature/implement-user-login
 ```
 
-## 3. Issue 잘 만들기
+## 3. Issue 컨벤션
 
-```java
-템플릿에 맞춰서
+> [Title] - [Issue Tag: {담당자}{도메인}{우선순위}]
+>
+>[Issue Type]
 
-버그 찾으면 버그 이슈화
-기능 추가 티켓 다 이슈화
+### Issue Type
+
+| Issue Type | 의미 |
+| --- | --- |
+| `Feature` | 새로운 기능 개발 |
+| `Enhancement` | 기존 기능 개선, 리팩토링, 성능 개선 |
+| `Task` | Feature/Enhancement의 하위 작업 (Sub Issue) |
+| `Chore` | 환경 세팅, CI/CD, 의존성 업데이트 등 비기능 작업 |
+| `Bug` | 버그 수정 |
+
+### Issue Tag
+
+| 우선순위 | 의미 |
+| --- | --- |
+| `p0` | 즉시 대응 필요, 서비스 장애 또는 핵심 기능 불가 |
+| `p1` | 현재 스프린트 내 처리, 주요 기능 개발 및 중요 버그 |
+| `p2` | 일정 여유 시 처리, 개선 사항 및 minor 버그 |
+| `p3` | 백로그, 당장 급하지 않은 아이디어 및 기술 부채 |
+
+## 3. PR 컨벤션
+해당하는 Issue Type 명시
 ```
+예시:
+[Feature] 일정 생성 API 구현
+[Enhancement] 결제 모듈 응답 처리 리팩토링
+[Bug] 토큰 만료 시 500 에러 수정
+[Chore] Redis 설정 추가
+```
+
+
+
 
